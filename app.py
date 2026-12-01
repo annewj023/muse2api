@@ -1,25 +1,27 @@
-"""muse2api — 把 Muse(muse.ai) 网页免费账号的对话/生图/生视频额度反代成 API。
+"""muse2api — 把 Muse(muse.ai) 网页免费账号的对话/生图/生视频额度反代成 API（Windows 本地直连版）。
 
 OpenAI 兼容:
-  POST /v1/chat/completions          （文本 / 代码对话，支持 stream，可接 Codex）
-  POST /v1/images/generations
+  POST /v1/chat/completions          （文本 / 代码对话，支持 stream）
+  POST /v1/responses                 （Responses API，支持 stream）
+  POST /v1/images/generations        （文生图 / 多图参考）
+  POST /v1/images/edits              （图生图 / 图像编辑）
+  POST /v1/images/tasks              （异步生图任务）
   POST /v1/videos  +  GET /v1/videos/{task_id}
   GET  /v1/models
   GET  /v1/media/{name}
 
-管理（前端账号池管理页面在 GET /）:
+管理（前端账号池管理页面在 GET / 或 GET /admin）:
   GET    /admin/status
   GET    /admin/accounts
-  POST   /admin/accounts            （单条 / 批量文本 / 批量数组）
-  PATCH  /admin/accounts/{id}       （改标签、启用/禁用）
+  POST   /admin/accounts                 （单条 Cookie / 批量文本）
+  POST   /admin/accounts/import          （TXT / JSON / CSV 文档批量导入）
+  GET    /admin/accounts/import-template （下载批量导入模板）
+  PATCH  /admin/accounts/{id}            （改标签、启用/禁用、代理）
   DELETE /admin/accounts/{id}
-  POST   /admin/accounts/{id}/test  （真实打开 muse.ai 验证会话是否有效）
-  POST   /admin/accounts/{id}/relogin
-  GET    /admin/tasks               （任务记录）
+  POST   /admin/accounts/{id}/test       （真实打开 muse.ai 验证会话是否有效）
+  GET    /admin/tasks                    （任务记录）
   DELETE /admin/tasks/{id}  |  POST /admin/tasks/clear
   GET    /admin/media  |  POST /admin/media/delete  |  DELETE /admin/media/{name}
-  GET    /admin/extension           （浏览器扩展 zip，用来取 cookie）
-  GET    /admin/cookie-helper       （命令行取 cookie 脚本，进阶）
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ from contextlib import contextmanager
 import base64
 import collections
 import binascii
+import csv
 import io
 import hashlib
 import json
@@ -41,9 +44,8 @@ import queue
 import threading
 import time
 import uuid
-import zipfile
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                Response, StreamingResponse)
@@ -121,11 +123,8 @@ if not log.handlers:
 CFG.ensure_dirs()
 app = FastAPI(title="muse2api", version="1.6.12")
 
-# Cookie 助手脚本从 muse.ai 页面发起导入请求，需要放行该来源；
-# 浏览器扩展从 chrome-extension:// 发起，也一并放行。
-#
 # 这里直接放行所有来源：本服务用 Bearer Key 鉴权、不依赖 Cookie，
-# 放行来源不会带来越权风险；反之如果把来源限死，浏览器端的智能体
+# 放行来源不会带来越权风险；反之如果把来源限死，浏览器端的本地 Web 客户端
 # （Open WebUI / LobeChat / 各种 Web 客户端）会被 CORS 拦住用不了。
 _origins = [o.strip() for o in (CFG.cors_origins or "").split(",") if o.strip()]
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
@@ -1092,18 +1091,57 @@ def media_url(name: str) -> str:
     return f"{base}/v1/media/{name}" if base else f"/v1/media/{name}"
 
 
-# ------------------------- cookie 解析 -------------------------
+# ------------------------- cookie 与文档解析 -------------------------
+def _strip_cookie_prefix(text: str) -> str:
+    """兼容从浏览器请求头整行复制的 `cookie: ...` 前缀。"""
+    s = (text or "").strip()
+    if s.lower().startswith("cookie:"):
+        s = s.split(":", 1)[1].strip()
+    return s
+
+
+def _extract_browser_cookie_list(items: list) -> tuple[dict[str, str], dict[str, int]]:
+    """从浏览器 Cookie 插件导出的 JSON 数组（含 name/value/domain）提取 muse.ai cookie。"""
+    cookies: dict[str, str] = {}
+    exps: dict[str, int] = {}
+    has_domain = any(isinstance(it, dict) and it.get("domain") for it in items)
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name") or "").strip()
+        value = it.get("value")
+        if not name or value is None:
+            continue
+        domain = str(it.get("domain") or "").lower()
+        if has_domain and domain and "muse.ai" not in domain:
+            continue
+        cookies[name] = str(value)
+        raw_exp = it.get("expirationDate") if it.get("expirationDate") is not None else it.get("expires")
+        try:
+            exp_ts = int(float(raw_exp))
+            if exp_ts > 0:
+                exps[name] = exp_ts
+        except (TypeError, ValueError):
+            pass
+    return cookies, exps
+
+
 def parse_cookie_text(text: str) -> dict[str, str]:
-    """把 `a=1; b=2` / JSON / Set-Cookie 行解析成 dict。"""
-    text = (text or "").strip()
+    """把 `a=1; b=2` / JSON / 浏览器导出的 Cookie JSON 数组 / Set-Cookie 行解析成 dict。"""
+    text = _strip_cookie_prefix(text)
     if not text:
         return {}
-    if text.startswith("{"):
-        import json
+    if text.startswith("{") or text.startswith("["):
         try:
             obj = json.loads(text)
             if isinstance(obj, dict):
-                return {str(k): str(v) for k, v in obj.items()}
+                if isinstance(obj.get("cookies"), dict):
+                    return {str(k): str(v) for k, v in obj["cookies"].items() if v is not None}
+                return {str(k): str(v) for k, v in obj.items() if v is not None and isinstance(v, (str, int, float))}
+            if isinstance(obj, list):
+                ck, _ = _extract_browser_cookie_list(obj)
+                if ck:
+                    return ck
         except Exception:  # noqa: BLE001
             pass
     out: dict[str, str] = {}
@@ -1118,22 +1156,196 @@ def parse_cookie_text(text: str) -> dict[str, str]:
     return out
 
 
+def _split_labeled_line(line: str) -> tuple[str, str]:
+    """拆分单行 `标签 | cookie串` / `标签----cookie串` / `标签\\tcookie串`。"""
+    for sep in ("|", "----", "\t"):
+        if sep in line:
+            head, tail = line.split(sep, 1)
+            if "=" not in head and tail.strip():
+                return head.strip(), tail.strip()
+    return "", line
+
+
 def parse_batch(text: str) -> list[tuple[str, dict]]:
-    """批量导入：每行 `标签 | cookie串`，标签可省略。"""
+    """批量导入：每行 `标签 | cookie串` 或 `标签----cookie串`，标签可省略。"""
     out: list[tuple[str, dict]] = []
     for raw in (text or "").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        label = ""
-        body = line
-        if "|" in line:
-            head, tail = line.split("|", 1)
-            if "=" not in head:          # `|` 出现在 cookie 里时不算分隔符
-                label, body = head.strip(), tail.strip()
+        label, body = _split_labeled_line(line)
         cookies = parse_cookie_text(body)
         if cookies:
             out.append((label, cookies))
+    return out
+
+
+def _decode_document_bytes(raw: bytes) -> str:
+    for enc in ("utf-8-sig", "utf-8", "gb18030"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    raise HTTPException(400, "无法识别文件编码，请将文档保存为 UTF-8 或 GBK 编码")
+
+
+def _parse_netscape_cookies(lines: list[str], default_label: str = "") -> list[tuple[str, dict[str, str], dict[str, int]]]:
+    """解析 Netscape cookies.txt 格式，提取 muse.ai 域名的 Cookie。"""
+    cookies: dict[str, str] = {}
+    exps: dict[str, int] = {}
+    for raw in lines:
+        s = raw.strip()
+        if not s or (s.startswith("#") and not s.startswith("#HttpOnly_")):
+            continue
+        if s.startswith("#HttpOnly_"):
+            s = s[len("#HttpOnly_"):]
+        parts = s.split("\t")
+        if len(parts) < 7:
+            continue
+        domain, _, _, _, expiry_str, name, value = parts[:7]
+        if "muse.ai" not in domain.lower():
+            continue
+        name = name.strip()
+        if name:
+            cookies[name] = value.strip()
+            try:
+                exp_ts = int(float(expiry_str))
+                if exp_ts > 0:
+                    exps[name] = exp_ts
+            except (TypeError, ValueError):
+                pass
+    return [(default_label, cookies, exps)] if cookies else []
+
+
+def _parse_json_accounts(obj: Any, default_label: str = "") -> list[tuple[str, dict[str, str], dict[str, int]]]:
+    """解析多种 JSON 结构：accounts.json、单账号对象、浏览器 Cookie 数组、字符串列表等。"""
+    out: list[tuple[str, dict[str, str], dict[str, int]]] = []
+    if isinstance(obj, dict):
+        if isinstance(obj.get("accounts"), list):
+            return _parse_json_accounts(obj["accounts"], default_label=default_label)
+        raw_ck = obj.get("cookies")
+        if isinstance(raw_ck, dict) or isinstance(raw_ck, str):
+            ck = {str(k): str(v) for k, v in raw_ck.items() if v} if isinstance(raw_ck, dict) else parse_cookie_text(raw_ck)
+            exp_src = obj.get("cookies_exp") or obj.get("expires") or {}
+            exps = {str(k): int(v) for k, v in exp_src.items() if _pos(v)} if isinstance(exp_src, dict) else {}
+            if ck:
+                out.append((str(obj.get("label") or default_label).strip(), ck, exps))
+            return out
+        ck = {str(k): str(v) for k, v in obj.items() if v is not None and isinstance(v, (str, int, float))}
+        if ck:
+            out.append((default_label, ck, {}))
+        return out
+
+    if isinstance(obj, list):
+        if obj and all(isinstance(x, dict) and "name" in x and "value" in x for x in obj):
+            ck, exps = _extract_browser_cookie_list(obj)
+            if ck:
+                out.append((default_label, ck, exps))
+            return out
+        for idx, item in enumerate(obj, 1):
+            fallback = f"{default_label}-{idx}" if default_label else ""
+            if isinstance(item, str):
+                label, body = _split_labeled_line(item.strip())
+                ck = parse_cookie_text(body)
+                if ck:
+                    out.append((label or fallback, ck, {}))
+            elif isinstance(item, dict):
+                label = str(item.get("label") or item.get("name") or item.get("id") or fallback).strip()
+                raw_ck = item.get("cookies") if item.get("cookies") is not None else (
+                    item.get("cookie_header") or item.get("cookie")
+                )
+                if isinstance(raw_ck, dict):
+                    ck = {str(k): str(v) for k, v in raw_ck.items() if v}
+                elif isinstance(raw_ck, str):
+                    ck = parse_cookie_text(raw_ck)
+                elif isinstance(raw_ck, list):
+                    ck, _ = _extract_browser_cookie_list(raw_ck)
+                else:
+                    ck = {str(k): str(v) for k, v in item.items()
+                          if k not in ("label", "name", "id", "expires", "cookies_exp", "proxy")
+                          and v is not None and isinstance(v, (str, int, float))}
+                exp_src = item.get("cookies_exp") or item.get("expires") or {}
+                exps = {str(k): int(v) for k, v in exp_src.items() if _pos(v)} if isinstance(exp_src, dict) else {}
+                if ck:
+                    out.append((label, ck, exps))
+    return out
+
+
+def _parse_csv_accounts(text: str, default_label: str = "") -> list[tuple[str, dict[str, str], dict[str, int]]]:
+    """解析 CSV 账号文档（支持带表头 label,cookie 或无表头 1~2 列）。"""
+    rows = [r for r in csv.reader(io.StringIO(text)) if any(c.strip() for c in r)]
+    if not rows:
+        return []
+    label_idx, cookie_idx = 0, 1
+    start = 0
+    header = [c.strip().lower() for c in rows[0]]
+    label_headers = {"label", "name", "account", "账号", "标签", "备注"}
+    cookie_headers = {"cookie", "cookies", "cookie_header", "token"}
+    if any(h in label_headers or h in cookie_headers for h in header):
+        start = 1
+        label_idx = next((i for i, h in enumerate(header) if h in label_headers), -1)
+        cookie_idx = next((i for i, h in enumerate(header) if h in cookie_headers), -1)
+        if cookie_idx < 0:
+            cookie_idx = 1 if len(header) > 1 and label_idx == 0 else 0
+
+    out: list[tuple[str, dict[str, str], dict[str, int]]] = []
+    for idx, row in enumerate(rows[start:], 1):
+        if row[0].strip().startswith("#"):
+            continue
+        if len(row) == 1:
+            label, body = _split_labeled_line(row[0].strip())
+        elif start == 1:
+            label = row[label_idx].strip() if 0 <= label_idx < len(row) else ""
+            body = row[cookie_idx].strip() if 0 <= cookie_idx < len(row) else ""
+        else:
+            c0, c1 = row[0].strip(), row[1].strip()
+            if "=" in c0 and "=" not in c1:
+                label, body = c1, c0
+            elif "=" in c0 and not c1:
+                label, body = "", c0
+            else:
+                label, body = c0, c1
+        ck = parse_cookie_text(body)
+        if ck:
+            lbl = label or (f"{default_label}-{idx}" if default_label and len(rows[start:]) > 1 else default_label)
+            out.append((lbl, ck, {}))
+    return out
+
+
+def parse_accounts_document(text: str, filename: str = "",
+                            default_label: str = "") -> list[tuple[str, dict[str, str], dict[str, int]]]:
+    """统一解析批量导入文档（JSON / CSV / Netscape cookies.txt / TXT 多行）。"""
+    raw = (text or "").strip()
+    if not raw:
+        return []
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext == ".json" or raw.startswith("{") or raw.startswith("["):
+        try:
+            return _parse_json_accounts(json.loads(raw), default_label=default_label)
+        except Exception as exc:
+            if ext == ".json":
+                raise HTTPException(400, f"JSON 文档格式错误: {exc}") from exc
+
+    lines = raw.splitlines()
+    if any(ln.lstrip().startswith("# Netscape HTTP Cookie File") for ln in lines[:5]) or any(
+        len(ln.split("\t")) >= 7 and ln.split("\t")[3].upper() in ("TRUE", "FALSE")
+        for ln in lines[:20] if ln.strip() and not ln.lstrip().startswith("#")
+    ):
+        parsed = _parse_netscape_cookies(lines, default_label=default_label)
+        if parsed:
+            return parsed
+
+    if ext == ".csv":
+        return _parse_csv_accounts(raw, default_label=default_label)
+
+    out: list[tuple[str, dict[str, str], dict[str, int]]] = []
+    valid_lines = [ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")]
+    for idx, line in enumerate(valid_lines, 1):
+        label, body = _split_labeled_line(line)
+        ck = parse_cookie_text(body)
+        if ck:
+            lbl = label or (f"{default_label}-{idx}" if default_label and len(valid_lines) > 1 else default_label)
+            out.append((lbl, ck, {}))
     return out
 
 
@@ -2151,6 +2363,7 @@ def _clear_media_thumbnail(name: str):
 def admin_status(_=Depends(auth)):
     base = _public_base()
     return {
+        "version": _read_local_version().get("version", "1.6.12"),
         "accounts": store.list_accounts(),
         "stats": store.stats(),
         "generation_queue": QUEUE_POLICY.settings(),
@@ -2168,6 +2381,36 @@ def admin_status(_=Depends(auth)):
     }
 
 
+def _save_parsed_accounts(entries: list[tuple[str, dict[str, str], dict[str, int]]],
+                          proxy: dict | None = None) -> dict:
+    """将解析出的 (label, cookies, cookies_exp) 批量写入账号池，并检查核心 Cookie。"""
+    added: list[dict] = []
+    seen: list[dict] = []
+    for label, cookies, exps in entries:
+        if not cookies:
+            continue
+        acc = store.add_account(cookies, label, cookies_exp=exps or None)
+        if proxy:
+            store.update_account(acc["id"], proxy=proxy)
+        seen.append(cookies)
+        added.append({
+            "id": acc["id"],
+            "label": acc["label"],
+            "cookie_count": len(cookies),
+            "expires_at": acc.get("expires_at"),
+        })
+    if not added:
+        raise HTTPException(400, "未解析到任何有效 cookie，请检查内容或文档格式")
+    missing = [n for n in ESSENTIAL_COOKIES if not any(n in c for c in seen)]
+    return {
+        "added": added,
+        "count": len(added),
+        "essential_missing": missing,
+        "warning": (f"缺少核心 cookie：{', '.join(missing)}，该账号可能无法生成"
+                    if missing else ""),
+    }
+
+
 # ------------------------- 管理：账号池 -------------------------
 @app.get("/admin/accounts")
 def list_accounts(_=Depends(auth)):
@@ -2177,41 +2420,106 @@ def list_accounts(_=Depends(auth)):
 @app.post("/admin/accounts")
 def add_account(req: AccountRequest, _=Depends(auth)):
     proxy = req.proxy.configuration() if req.proxy else None
-    added: list[dict] = []
-    seen: list[dict] = []          # 本次导入的所有 cookie，用来检查核心项是否齐全
+    entries: list[tuple[str, dict[str, str], dict[str, int]]] = []
 
     if req.batch:
-        for label, cookies in parse_batch(req.batch):
-            acc = store.add_account(cookies, label)
-            seen.append(cookies)
-            added.append({"id": acc["id"], "label": acc["label"],
-                          "cookie_count": len(cookies),
-                          "expires_at": acc.get("expires_at")})
+        entries.extend(parse_accounts_document(req.batch, default_label=req.label))
 
     cookies = dict(req.cookies)
+    exps = dict(req.expires or {})
     if req.cookie_header:
-        cookies.update(parse_cookie_text(req.cookie_header))
+        header_text = req.cookie_header.strip()
+        if header_text.startswith("["):
+            parsed = parse_accounts_document(header_text, default_label=req.label)
+            if parsed:
+                entries.extend(parsed)
+                cookies = {}
+        if cookies or not entries:
+            cookies.update(parse_cookie_text(header_text))
     if cookies:
-        acc = store.add_account(cookies, req.label, cookies_exp=req.expires)
-        seen.append(cookies)
-        added.append({"id": acc["id"], "label": acc["label"],
-                      "cookie_count": len(cookies),
-                      "expires_at": acc.get("expires_at")})
+        entries.append((req.label, cookies, exps))
 
-    if not added:
-        raise HTTPException(400, "未解析到任何 cookie，请检查格式")
+    return _save_parsed_accounts(entries, proxy=proxy)
 
-    if proxy:
-        for account in added:
-            store.update_account(account["id"], proxy=proxy)
 
-    # 只要有一个账号把核心 cookie 凑齐就算通过（批量时按整体判断）
-    missing = [n for n in ESSENTIAL_COOKIES
-               if not any(n in c for c in seen)]
-    return {"added": added, "count": len(added),
-            "essential_missing": missing,
-            "warning": (f"缺少核心 cookie：{', '.join(missing)}，该账号可能无法生成"
-                        if missing else "")}
+_MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024
+
+
+@app.post("/admin/accounts/import")
+async def import_accounts_document(
+    file: UploadFile = File(...),
+    default_label: str = Form(""),
+    proxy: str = Form(""),
+    _=Depends(auth),
+):
+    """通过上传文档批量导入 Muse 账号（支持 .txt / .json / .csv / Netscape cookies.txt）。"""
+    raw = await file.read(_MAX_IMPORT_FILE_BYTES + 1)
+    if len(raw) > _MAX_IMPORT_FILE_BYTES:
+        raise HTTPException(413, "导入文档不能超过 10 MiB")
+    if not raw.strip():
+        raise HTTPException(400, "上传的文档内容为空")
+    text = _decode_document_bytes(raw)
+    proxy_cfg = None
+    if proxy.strip():
+        try:
+            proxy_obj = AccountProxy.model_validate(json.loads(proxy))
+            proxy_cfg = proxy_obj.configuration()
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(400, f"代理配置格式错误: {exc}") from exc
+    fallback_label = default_label.strip()
+    entries = parse_accounts_document(text, filename=file.filename or "", default_label=fallback_label)
+    return _save_parsed_accounts(entries, proxy=proxy_cfg)
+
+
+@app.get("/admin/accounts/import-template")
+def download_import_template(fmt: str = "txt"):
+    """下载批量导入模板（txt / csv / json）。"""
+    fmt = (fmt or "txt").strip().lower()
+    if fmt == "csv":
+        content = (
+            "\ufefflabel,cookie\n"
+            "muse-01,\"hatch_sess=你的hatch_sess值; hatch_vml=可选工作区令牌\"\n"
+            "muse-02,\"hatch_sess=你的hatch_sess值; hatch_vml=可选工作区令牌\"\n"
+        )
+        return Response(
+            content=content,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="muse-accounts-template.csv"'},
+        )
+    if fmt == "json":
+        sample = [
+            {
+                "label": "muse-01",
+                "cookies": {
+                    "hatch_sess": "你的hatch_sess值",
+                    "hatch_vml": "可选工作区令牌",
+                },
+            },
+            {
+                "label": "muse-02",
+                "cookie_header": "hatch_sess=你的hatch_sess值; hatch_vml=可选工作区令牌",
+            },
+        ]
+        return Response(
+            content=json.dumps(sample, ensure_ascii=False, indent=2),
+            media_type="application/json; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="muse-accounts-template.json"'},
+        )
+    content = (
+        "# 每行一个账号，支持以下格式：\n"
+        "# 1) 标签 | Cookie字符串\n"
+        "# 2) 标签----Cookie字符串\n"
+        "# 3) 纯 Cookie 字符串（自动生成标签）\n"
+        "muse-01 | hatch_sess=你的hatch_sess值; hatch_vml=可选工作区令牌\n"
+        "muse-02 | hatch_sess=你的hatch_sess值; hatch_vml=可选工作区令牌\n"
+    )
+    return Response(
+        content=content,
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="muse-accounts-template.txt"'},
+    )
 
 
 # One short-lived receipt per account; credentials are represented only by a hash.
@@ -2496,60 +2804,6 @@ def _persist_env(key: str, value: str):
     os.replace(tmp, path)
 
 
-# ------------------------- 管理：Cookie 获取 -------------------------
-@app.get("/admin/cookie-helper")
-def cookie_helper(download: int = 0):
-    """返回本机取 cookie 的助手脚本（进阶方式，需要装 Python）。"""
-    p = os.path.join(BASE_DIR, "tools", "get_muse_cookie.py")
-    if not os.path.isfile(p):
-        raise HTTPException(404, "助手脚本缺失")
-    headers = {}
-    if download:
-        headers["Content-Disposition"] = 'attachment; filename="get_muse_cookie.py"'
-    return FileResponse(p, media_type="text/x-python", headers=headers)
-
-
-@app.get("/admin/extension")
-def extension_zip():
-    """把浏览器扩展打包成 zip 返回（推荐方式，零命令行）。
-
-    用户下载后解压 → chrome://extensions 开发者模式加载 → 点一下就导入 cookie。
-    """
-    src = os.path.join(BASE_DIR, "extension")
-    if not os.path.isdir(src):
-        raise HTTPException(404, "扩展目录缺失")
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for root, dirs, names in os.walk(src):
-            dirs.sort()
-            for name in sorted(names):
-                p = os.path.join(root, name)
-                relative_path = os.path.relpath(p, src).replace(os.sep, "/")
-                z.write(p, f"muse2api-extension/{relative_path}")
-    buf.seek(0)
-    return Response(
-        content=buf.getvalue(),
-        media_type="application/zip",
-        headers={"Content-Disposition":
-                 'attachment; filename="muse2api-extension.zip"',
-                 "Cache-Control": "no-store"})
-
-
-@app.get("/admin/extension/files")
-def extension_files():
-    """列出扩展目录内容（前端展示用）。"""
-    src = os.path.join(BASE_DIR, "extension")
-    if not os.path.isdir(src):
-        raise HTTPException(404, "扩展目录缺失")
-    files = []
-    for root, dirs, names in os.walk(src):
-        dirs.sort()
-        for name in sorted(names):
-            p = os.path.join(root, name)
-            files.append(os.path.relpath(p, src).replace(os.sep, "/"))
-    return {"files": sorted(files)}
-
-
 # ------------------------- 管理：任务 / 媒体 -------------------------
 @app.get("/admin/tasks")
 def admin_tasks(limit: int = 50, _=Depends(auth)):
@@ -2797,22 +3051,14 @@ def _warmup_browser_sync():
 
 
 async def _keepalive_loop():
-    """后台常驻守护任务：每 15 分钟轮询一次账号健康状态并保持 VM 热备，同时静默同步仓库更新。"""
+    """后台常驻守护任务：每 15 分钟轮询一次账号健康状态并保持 VM 热备。"""
     log.info("【自动保活守护进程】已启动，检测周期: 15 分钟")
     await asyncio.sleep(1)
-    try:
-        await asyncio.to_thread(_check_update_sync, True)
-    except Exception:
-        pass
     try:
         await asyncio.to_thread(_warmup_browser_sync)
     except Exception as e:  # noqa: BLE001
         log.warning("【浏览器预热】异常: %s", e)
     while True:
-        try:
-            await asyncio.to_thread(_check_update_sync, True)
-        except Exception:
-            pass
         try:
             await run_keepalive_all(force=False)
         except Exception as e:  # noqa: BLE001
@@ -2840,39 +3086,6 @@ def get_keepalive_status(_=Depends(auth)):
     return KEEPALIVE_STATE
 
 
-# ------------------------- 仓库实时更新检测、通知与一键在线升级 -------------------------
-REPO_SLUG = os.environ.get("MUSE2API_REPOSITORY", "czg86389-hub/muse2api")
-if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", REPO_SLUG):
-    raise ValueError("Invalid MUSE2API_REPOSITORY")
-REPO_REF = os.environ.get("MUSE2API_REPO_REF", "main")
-REPO_URL = f"https://github.com/{REPO_SLUG}"
-MANAGED_DEPLOYMENT = os.environ.get("MUSE2API_MANAGED_DEPLOYMENT", "0") == "1"
-TRACKED_REPO_PATHS = [
-    "app.py", "engine.py", "store.py", "cdp.py", "config.py", "proxy.py",
-    "generation_timing.py", "thumbnails.py", "GENERATION_QUEUE.md", "VERSION_REPORTING.md",
-    "admin.html", "README.md", "version.json", "requirements.txt",
-    "Dockerfile", "docker-compose.yml", ".env.example", ".gitignore",
-    "LICENSE", "extension", "deploy", "tools",
-]
-_UPDATE_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
-
-
-def _read_env_key(key: str) -> str:
-    val = os.environ.get(key, "").strip()
-    if val:
-        return val
-    path = os.path.join(CFG.base_dir, ".env")
-    try:
-        with open(path, encoding="utf-8") as f:
-            for ln in f.read().splitlines():
-                s = ln.strip()
-                if s.startswith(key + "="):
-                    return s.split("=", 1)[1].strip()
-    except OSError:
-        pass
-    return ""
-
-
 def _read_local_version() -> dict:
     p = os.path.join(BASE_DIR, "version.json")
     try:
@@ -2882,227 +3095,7 @@ def _read_local_version() -> dict:
                 return obj
     except Exception:
         pass
-    return {"version": "1.5.0", "highlights": []}
-
-
-def _installed_sha_file() -> str:
-    return os.path.join(CFG.data_dir, ".installed_sha")
-
-
-def _git(args: list[str], timeout: int = 30):
-    import subprocess
-    env = dict(os.environ)
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    return subprocess.run(
-        ["git", "-c", f"safe.directory={BASE_DIR}", *args],
-        cwd=BASE_DIR,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        env=env,
-    )
-
-
-def _ensure_git_repo(token: str = ""):
-    """确保 BASE_DIR 已初始化为绑定 czg86389-hub/muse2api 的 Git 仓库。"""
-    git_dir = os.path.join(BASE_DIR, ".git")
-    remote_url = f"https://x-access-token:{token}@github.com/{REPO_SLUG}.git" if token else f"{REPO_URL}.git"
-    if not os.path.isdir(git_dir):
-        _git(["init", "-b", "main"])
-        _git(["remote", "add", "origin", remote_url])
-    else:
-        _git(["remote", "set-url", "origin", remote_url])
-    _git(["config", "user.name", "czg86389-hub"])
-    _git(["config", "user.email", "czg86389-hub@users.noreply.github.com"])
-
-
-def _check_update_sync(force: bool = False, _auto_upgrade: bool = False) -> dict:
-    """A check is read-only. Report installed files and remote state separately."""
-    now = time.time()
-    if not force and _UPDATE_CACHE["data"] and now - _UPDATE_CACHE["ts"] < 90:
-        return _UPDATE_CACHE["data"]
-    import requests
-    from urllib.parse import quote
-    local = _read_local_version()
-    local_version = str(local.get("version") or "unknown")
-    local_sha = os.environ.get("MUSE2API_BUILD_SHA", "").strip()
-    has_git = os.path.exists(os.path.join(BASE_DIR, ".git"))
-    if not local_sha and has_git:
-        result = _git(["rev-parse", "HEAD"])
-        if result.returncode == 0:
-            local_sha = result.stdout.strip()
-    if not local_sha and os.path.isfile(_installed_sha_file()):
-        with open(_installed_sha_file()) as f:
-            local_sha = f.read().strip()
-    local_sha = local_sha[:7]
-    local_dirty = False
-    if has_git:
-        changed = _git(["status", "--porcelain", "--", *TRACKED_REPO_PATHS])
-        local_dirty = changed.returncode == 0 and bool(changed.stdout.strip())
-    remote_version, remote_sha, remote_commit, remote_msg, remote_time = "", "", "", "", ""
-    commits, highlights, highlights_en, errors = [], [], [], []
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "muse2api-updater"}
-    token = _read_env_key("GITHUB_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    try:
-        response = requests.get(
-            f"https://api.github.com/repos/{REPO_SLUG}/commits",
-            params={"sha": REPO_REF, "per_page": 5}, headers=headers, timeout=6)
-        response.raise_for_status()
-        raw_commits = response.json()
-        remote_commit = raw_commits[0]["sha"] if raw_commits else ""
-        for commit in raw_commits:
-            info = commit.get("commit") or {}
-            commits.append({"sha": commit["sha"][:7], "message": info.get("message", "").split("\n")[0],
-                            "date": (info.get("committer") or {}).get("date", ""),
-                            "url": commit.get("html_url") or REPO_URL})
-        if commits:
-            remote_sha, remote_msg, remote_time = (commits[0][k] for k in ("sha", "message", "date"))
-    except Exception:
-        errors.append("远端提交读取失败")
-    # Pin release notes and version to the same commit as the reported remote SHA.
-    try:
-        response = requests.get(
-            f"https://raw.githubusercontent.com/{REPO_SLUG}/{quote(remote_commit or REPO_REF, safe='')}/version.json",
-            timeout=6)
-        response.raise_for_status()
-        remote = response.json()
-        remote_version = str(remote.get("version") or "")
-        highlights = list(remote.get("highlights") or [])
-        highlights_en = list(remote.get("highlights_en") or [])
-    except Exception:
-        errors.append("远端版本文件读取失败")
-    verified = bool(local_sha and remote_sha and remote_version)
-    has_update = bool((local_sha and remote_sha and local_sha != remote_sha) or
-                      (remote_version and local_version != remote_version))
-    data = {"repo_url": REPO_URL, "repo_ref": REPO_REF, "has_git": has_git,
-            "local_version": local_version, "local_sha": local_sha,
-            "remote_version": remote_version, "remote_sha": remote_sha, "remote_commit": remote_commit,
-            "remote_msg": remote_msg, "remote_time": remote_time,
-            "has_update": has_update, "up_to_date": (not has_update and not local_dirty) if verified else None,
-            "local_dirty": local_dirty,
-            "check_error": "; ".join(errors), "managed_deployment": MANAGED_DEPLOYMENT,
-            "highlights": highlights, "highlights_en": highlights_en,
-            "recent_commits": commits, "checked_at": int(now)}
-    _UPDATE_CACHE.update(ts=now, data=data)
-    return data
-
-
-def _upgrade_from_github_sync() -> dict:
-    """Explicit upgrades pin one verified remote commit and preserve deployment data."""
-    if MANAGED_DEPLOYMENT:
-        raise HTTPException(409, "此实例通过镜像部署，请从配置的仓库分支构建并更新容器")
-    if GEN_LOCK.locked() or any(t.get("status") in ("queued", "processing") for t in store.tasks.values()):
-        raise HTTPException(409, "仍有任务排队或运行，请等待任务完成后更新")
-    import requests
-    import tarfile
-    target = _check_update_sync(force=True, _auto_upgrade=False).get("remote_commit", "")
-    if not re.fullmatch(r"[0-9a-f]{40}", target):
-        raise HTTPException(502, "无法确认远端目标提交，未执行更新")
-    upgraded_via = ""
-    try:
-        _ensure_git_repo(_read_env_key("GITHUB_TOKEN"))
-        for command in (["fetch", "origin", REPO_REF],
-                        ["checkout", "-f", target, "--", "."],
-                        ["reset", "--mixed", target]):
-            result = _git(command, timeout=45)
-            result.check_returncode()
-        upgraded_via = "git"
-    except Exception as exc:
-        log.warning("Git 更新未完成，尝试固定提交归档 (%s)", type(exc).__name__)
-    if not upgraded_via:
-        response = requests.get(f"https://codeload.github.com/{REPO_SLUG}/tar.gz/{target}", timeout=60)
-        if response.status_code != 200:
-            raise HTTPException(502, f"下载更新包失败 (HTTP {response.status_code})")
-        with tarfile.open(fileobj=io.BytesIO(response.content), mode="r:gz") as archive:
-            for member in archive.getmembers():
-                parts = member.name.split("/", 1)
-                if len(parts) < 2 or not parts[1]:
-                    continue
-                rel = parts[1].replace("\\", "/")
-                if rel.startswith("/") or ".." in rel.split("/") or rel == ".env" or rel.startswith("data/") or rel.startswith(".git/"):
-                    continue
-                path = os.path.join(BASE_DIR, rel)
-                if member.isdir():
-                    os.makedirs(path, exist_ok=True)
-                elif member.isfile():
-                    os.makedirs(os.path.dirname(path), exist_ok=True)
-                    with archive.extractfile(member) as source, open(path, "wb") as out:
-                        out.write(source.read())
-        upgraded_via = "tarball"
-    # Record what was installed, never a newer remote HEAD observed after the download.
-    with open(_installed_sha_file(), "w") as f:
-        f.write(target)
-    _UPDATE_CACHE["ts"] = 0.0
-    status = _check_update_sync(force=True, _auto_upgrade=False)
-    status["local_sha"] = target[:7]
-    status["has_update"] = bool(status.get("remote_sha") and status["remote_sha"] != target[:7])
-    status["up_to_date"] = not status["has_update"] if status.get("remote_sha") else None
-    return {"ok": True, "via": upgraded_via, "installed_sha": target,
-            "message": f"已安装版本 {_read_local_version().get('version')} ({target[:7]})", "status": status}
-
-
-@app.get("/admin/update/check")
-@app.get("/admin/repo/status")
-async def admin_check_update(force: bool = False):
-    """供所有已部署节点实时检测 GitHub 官方仓库是否有新版本更新。"""
-    return await asyncio.to_thread(_check_update_sync, force)
-
-
-@app.post("/admin/update/upgrade")
-@app.post("/admin/repo/pull")
-async def admin_upgrade_now(payload: dict = Body(default={}), _=Depends(auth)):
-    """一键从 GitHub 官方仓库拉取最新更新并自动平滑重启服务。"""
-    res = await asyncio.to_thread(_upgrade_from_github_sync)
-    restart = payload.get("restart", True) if isinstance(payload, dict) else True
-    if restart:
-        def _delayed_restart():
-            time.sleep(0.5)
-            try:
-                engine.stop()
-            except Exception:
-                pass
-            os._exit(0)
-        threading.Thread(target=_delayed_restart, daemon=True).start()
-    return res
-
-
-@app.post("/admin/repo/push")
-async def admin_repo_push(payload: dict = Body(default={}), _=Depends(auth)):
-    """维护者专用：将当前节点核心代码推送到 GitHub 仓库（自动过滤 .env 与 data 目录）。"""
-    msg = (payload.get("message") or "").strip() or f"chore: sync update ({time.strftime('%Y-%m-%d %H:%M:%S')})"
-    new_token = (payload.get("github_token") or "").strip()
-    if new_token:
-        _persist_env("GITHUB_TOKEN", new_token)
-        os.environ["GITHUB_TOKEN"] = new_token
-    token = new_token or _read_env_key("GITHUB_TOKEN")
-
-    def _do_push():
-        _ensure_git_repo(token)
-        existing_paths = [p for p in TRACKED_REPO_PATHS if os.path.exists(os.path.join(BASE_DIR, p))]
-        _git(["add", "--", *existing_paths])
-        st = _git(["status", "--porcelain", "--", *existing_paths])
-        committed = False
-        if st.stdout.strip():
-            c_res = _git(["commit", "-m", msg])
-            if c_res.returncode != 0:
-                raise HTTPException(500, f"Git commit 失败: {c_res.stderr or c_res.stdout}")
-            committed = True
-        p_res = _git(["push", "origin", "HEAD:main"], timeout=60)
-        if p_res.returncode != 0:
-            err = (p_res.stderr or p_res.stdout or "").strip()
-            raise HTTPException(500, f"Git push 失败: {err[:300]}")
-        _UPDATE_CACHE["ts"] = 0.0
-        status = _check_update_sync(force=True)
-        return {
-            "ok": True,
-            "committed": committed,
-            "message": "已成功提交并推送到 GitHub 仓库",
-            "status": status,
-        }
-
-    return await asyncio.to_thread(_do_push)
+    return {"version": "1.6.12", "highlights": []}
 
 
 @app.on_event("startup")
@@ -3124,3 +3117,10 @@ async def _startup():
 @app.on_event("shutdown")
 def _shutdown():
     engine.stop()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    log.info("muse2api 本地服务启动中 -> http://%s:%s/admin", CFG.host, CFG.port)
+    uvicorn.run(app, host=CFG.host, port=CFG.port, log_level="info")

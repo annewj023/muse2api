@@ -104,12 +104,19 @@ class ProcessReapingTests(unittest.TestCase):
             waits_after_kill = [c for c in proc.calls[kill_idx + 1:] if c[0] == "wait"]
             self.assertEqual(len(waits_after_kill), 1)
 
-    def test_docker_files_configure_pid1_reaper(self):
-        compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-        self.assertRegex(compose, r"(?m)^\s+init:\s*true\s*$")
-        self.assertIn("tini", dockerfile)
-        self.assertIn('ENTRYPOINT ["/usr/bin/tini", "--"]', dockerfile)
+    def test_windows_reap_uses_taskkill_tree(self):
+        with tempfile.TemporaryDirectory(prefix="muse-reap-") as tmpdir:
+            eng = self._make_engine(tmpdir)
+            proc = FakeProc(alive=True, timeout_on_first_wait=True)
+            proc.pid = 43210
+            eng.proc = proc
+            with patch("engine.os.name", "nt"), \
+                    patch("engine.subprocess.run") as run_mock:
+                eng.stop()
+            self.assertIsNone(eng.proc)
+            run_mock.assert_called_once()
+            args = run_mock.call_args[0][0]
+            self.assertEqual(args, ["taskkill", "/F", "/T", "/PID", "43210"])
 
 
 if __name__ == "__main__":

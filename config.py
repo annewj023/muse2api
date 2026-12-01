@@ -37,11 +37,26 @@ def _env(key: str, default: str) -> str:
 
 
 def _detect_chromium() -> str:
-    """优先使用 MUSE2API_CHROMIUM；若未设置或路径不存在，则自动探测系统已安装的 Chromium/Chrome。"""
+    """优先使用 MUSE2API_CHROMIUM；若未设置或路径不存在，则自动探测系统已安装的 Chromium/Chrome/Edge。"""
     configured = os.environ.get("MUSE2API_CHROMIUM", "").strip()
     if configured and (os.path.isfile(configured) or shutil.which(configured)):
         return configured
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    prog_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+    prog_x86 = os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")
     candidates = [
+        # Windows 常见浏览器安装路径（Chrome / Edge / Chromium / Brave）
+        os.path.join(prog_files, "Google", "Chrome", "Application", "chrome.exe"),
+        os.path.join(prog_x86, "Google", "Chrome", "Application", "chrome.exe"),
+        os.path.join(local_app, "Google", "Chrome", "Application", "chrome.exe") if local_app else "",
+        os.path.join(prog_x86, "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(prog_files, "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(local_app, "Microsoft", "Edge", "Application", "msedge.exe") if local_app else "",
+        os.path.join(local_app, "Chromium", "Application", "chrome.exe") if local_app else "",
+        os.path.join(prog_files, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+        "chrome",
+        "msedge",
+        # 保留 Linux / macOS 兼容路径
         "/usr/bin/chromium",
         "/usr/bin/chromium-browser",
         "/snap/bin/chromium",
@@ -50,41 +65,34 @@ def _detect_chromium() -> str:
         "chromium",
         "chromium-browser",
         "google-chrome",
-        "chrome",
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     ]
     for c in candidates:
-        if os.path.isfile(c) or shutil.which(c):
+        if c and (os.path.isfile(c) or shutil.which(c)):
             return c
-    return configured or "chromium"
+    return configured or ("chrome" if os.name == "nt" else "chromium")
 
 
 @dataclass
 class Config:
     base_dir: str = field(default_factory=lambda: _env("MUSE2API_HOME", _DEFAULT_BASE_DIR))
-    host: str = field(default_factory=lambda: _env("MUSE2API_HOST", "0.0.0.0"))
+    host: str = field(default_factory=lambda: _env("MUSE2API_HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: int(_env("MUSE2API_PORT", "18610")))
 
     # 浏览器
     chromium: str = field(default_factory=_detect_chromium)
     cdp_port: int = field(default_factory=lambda: int(_env("MUSE2API_CDP_PORT", "19210")))
     home_dir: str = field(default_factory=lambda: _env("MUSE2API_HOME_DIR", os.path.expanduser("~")))
-    extra_path: str = field(default_factory=lambda: _env("MUSE2API_EXTRA_PATH", "/snap/bin"))
+    extra_path: str = field(default_factory=lambda: _env("MUSE2API_EXTRA_PATH", "" if os.name == "nt" else "/snap/bin"))
     site_url: str = field(default_factory=lambda: _env("MUSE2API_SITE", "https://muse.ai/"))
     login_wait: int = field(default_factory=lambda: int(_env("MUSE2API_LOGIN_WAIT", "60")))
 
-    # 浏览器 profile 根目录。
-    # 踩过的坑：snap 版 chromium 受 AppArmor 约束，只能读写 $HOME 下的路径。
-    # 传 --user-data-dir=/opt/... 或 /tmp/... 不会报错，但会被静默忽略，
-    # 浏览器回落到 ~/snap/chromium/common/chromium。
-    # 所以必须落在 $HOME 下（不要用点开头的隐藏目录，snap 的 home 接口排除隐藏文件）。
-    profile_root: str = field(
-        default_factory=lambda: _env("MUSE2API_PROFILE_ROOT",
-                                     os.path.join(os.path.expanduser("~"),
-                                                  "muse2api-profiles")))
+    # 浏览器 profile 根目录，默认放在本地 data/profiles 下，便携不污染系统用户目录
+    profile_root: str = field(default_factory=lambda: _env("MUSE2API_PROFILE_ROOT", ""))
+
+    def __post_init__(self):
+        if not self.profile_root:
+            self.profile_root = os.path.join(self.base_dir, "data", "profiles")
 
     # 鉴权
     api_key: str = field(default_factory=lambda: _env("MUSE2API_KEY", ""))

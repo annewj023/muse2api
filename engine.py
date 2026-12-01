@@ -413,8 +413,11 @@ class MuseEngine:
             os.makedirs(self.cfg.data_dir, exist_ok=True)
             self._log = open(os.path.join(self.cfg.data_dir, "chromium.log"), "ab", buffering=0)
             cwd_dir = self.cfg.home_dir if (self.cfg.home_dir and os.path.isdir(self.cfg.home_dir)) else None
+            popen_kwargs = {}
+            if os.name == "nt":
+                popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
             self.proc = subprocess.Popen(args, stdout=self._log, stderr=subprocess.STDOUT,
-                                         env=env, cwd=cwd_dir)
+                                         env=env, cwd=cwd_dir, **popen_kwargs)
             last = None
             for _ in range(90):
                 try:
@@ -435,8 +438,20 @@ class MuseEngine:
                 proc.terminate()
                 proc.wait(timeout=terminate_timeout)
             except Exception:  # noqa: BLE001
+                if os.name == "nt" and getattr(proc, "pid", None):
+                    try:
+                        subprocess.run(
+                            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=5,
+                            check=False,
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
                 try:
-                    proc.kill()
+                    if proc.poll() is None:
+                        proc.kill()
                 except Exception:  # noqa: BLE001
                     pass
                 try:
@@ -888,8 +903,8 @@ class MuseEngine:
         # Distinguish an expired session from a page that never became ready.
         if re.search(r"log in|sign in|create an account|登录|use another account", body):
             raise MuseAuthError("会话已被 muse.ai 登出（可能被其它登录挤掉或触发风控），"
-                                "请用浏览器扩展重新导入 cookie")
-        raise MuseGenerationError("muse.ai 页面加载超时（未出现聊天输入框），请检查服务器网络后重试；未确认会话失效")
+                                "请重新导入最新 Cookie")
+        raise MuseGenerationError("muse.ai 页面加载超时（未出现聊天输入框），请检查本机网络或代理后重试；未确认会话失效")
 
     def close_current_page(self):
         """显式释放当前线程所持有的页面和隔离上下文。"""

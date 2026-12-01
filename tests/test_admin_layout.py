@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
+from config import Config
 from cdp import CDP
 parser=argparse.ArgumentParser();parser.add_argument('--html',default=str(ROOT/'admin.html'));parser.add_argument('--screenshots',type=Path);parser.add_argument('--probe-only',action='store_true');args=parser.parse_args()
 html=Path(args.html).read_bytes()
@@ -15,7 +16,6 @@ accounts=[{'id':'fixture'+str(i).zfill(5),'label':'Fixture-'+str(i),'enabled':Tr
  'quota':{'found':True,'plan':'Free plan','weekly_used_pct':29,'extra_left':'1B tokens left','checked_at':now-10000}} for i in range(8)]
 events=[]
 network=[]
-server_state={'mode':'update'}
 feature_errors=[]
 def check(value,message):
  if not value:feature_errors.append(message)
@@ -28,16 +28,13 @@ class Handler(BaseHTTPRequestHandler):
   if path in ['/','/admin']:data=html;kind='text/html; charset=utf-8'
   elif path=='/admin/accounts':data={'accounts':accounts,'stats':{'total':8,'healthy':8}};kind='application/json'
   elif path=='/admin/apikey':data={'api_key':'fixture-only'};kind='application/json'
-  elif path in ['/admin/update/check','/admin/repo/status']:
-   known=server_state['mode']=='update'
-   data={'repo_url':'https://github.com/czg86389-hub/muse2api','repo_ref':'main','local_version':'1.6.10','remote_version':VERSION if known else '', 'local_sha':'aaaaaaa','remote_sha':'bbbbbbb' if known else '', 'up_to_date':False if known else None,'has_update':known,'check_error':'' if known else 'fixture remote unavailable','managed_deployment':False,'highlights':['fixture update'],'highlights_en':['fixture update'],'recent_commits':[]};kind='application/json'
   elif path=='/admin/media':
    data={'count':2,'media':[{'name':name,'kind':'video','url':'/v1/media/'+name,'thumbnail_url':'/v1/media/'+name+'/thumbnail','bytes':4000,'mtime':now}for name in ['clip-one.mp4','clip-two.mp4']]};kind='application/json'
   elif path=='/admin/tasks':
    data={'tasks':[{'id':'fixture-task','kind':'video','prompt':'fixture task','status':'failed','error':'fixture failure','created_at':now-7,'account':'fixture00000','queue_elapsed':2.0,'elapsed':5.0,'total_elapsed':7.0,'attempt':1}]};kind='application/json'
   elif path.endswith('/thumbnail'):data=thumbnail_bytes;kind='image/jpeg'
   elif path.endswith('.mp4'):data=video_bytes;kind='video/mp4'
-  else:data={'browser_running':True,'media_count':2,'status':'ok','generation_queue':{'queue_timeout':3600},'config':{'image_timeout':240,'video_timeout':600}};kind='application/json'
+  else:data={'version':VERSION,'browser_running':True,'media_count':2,'status':'ok','generation_queue':{'queue_timeout':3600},'config':{'image_timeout':240,'video_timeout':600}};kind='application/json'
   body=data if isinstance(data,bytes) else json.dumps(data).encode()
   self.send_response(200);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
  def do_POST(self):
@@ -55,8 +52,11 @@ with tempfile.TemporaryDirectory(prefix='muse-layout-',dir=Path.home()) as home:
  subprocess.run([ffmpeg,'-nostdin','-v','error','-i',str(clip),'-frames:v','1','-threads','1','-y',str(thumb)],check=True)
  video_bytes=clip.read_bytes();thumbnail_bytes=thumb.read_bytes()
  log=open(Path(home)/'chrome.log','wb')
- proc=subprocess.Popen([shutil.which('chromium') or shutil.which('google-chrome'),'--headless=new','--no-sandbox','--disable-dev-shm-usage','--remote-allow-origins=*',
- '--remote-debugging-port='+str(port),'--user-data-dir='+str(Path(home)/'browser'),'about:blank'],stdout=log,stderr=log,start_new_session=True)
+ popen_kw={'stdout':log,'stderr':log}
+ if os.name=='nt':popen_kw['creationflags']=getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0x200)
+ else:popen_kw['start_new_session']=True
+ proc=subprocess.Popen([Config().chromium,'--headless=new','--no-sandbox','--disable-dev-shm-usage','--remote-allow-origins=*',
+ '--remote-debugging-port='+str(port),'--user-data-dir='+str(Path(home)/'browser'),'about:blank'],**popen_kw)
  page=None
  try:
   import requests
@@ -77,20 +77,25 @@ with tempfile.TemporaryDirectory(prefix='muse-layout-',dir=Path.home()) as home:
     time.sleep(.1)
    raise AssertionError('Condition failed: '+expr)
   wait("document.querySelectorAll('#poolBody tr').length===8")
-  measure="""(()=>{const m=document.querySelector('main'),w=document.querySelector('#poolBody').closest('.tblwrap'),n=document.querySelector('#poolBody td.ellip');return {viewport:innerWidth,mainWidth:m.getBoundingClientRect().width,bodyWidth:document.documentElement.scrollWidth,tableWidth:w.clientWidth,tableScroll:w.scrollWidth,noteDisplay:getComputedStyle(n).display,noteWhiteSpace:getComputedStyle(n).whiteSpace,buttons:document.querySelectorAll('#poolBody tr:first-child button').length}})()"""
+  measure="""(()=>{const shell=document.querySelector('.app-shell'),w=document.querySelector('#poolBody').closest('.tblwrap'),n=document.querySelector('#poolBody td.note-cell');return {viewport:innerWidth,shellWidth:shell.getBoundingClientRect().width,bodyWidth:document.documentElement.scrollWidth,tableWidth:w.clientWidth,tableScroll:w.scrollWidth,noteDisplay:getComputedStyle(n).display,noteWhiteSpace:getComputedStyle(n).whiteSpace,buttons:document.querySelectorAll('#poolBody tr:first-child .acts button').length}})()"""
   for lang in (['zh'] if args.probe_only else ['zh','en']):
    if lang=='en':
     page.js("localStorage.setItem('muse2api_lang','en');location.reload()");wait("document.querySelectorAll('#poolBody tr').length===8")
    network.clear()
-   server_state['mode']='update'
-   page.js("loadRepoStatus(true)",await_promise=True)
-   check('1.6.10' in page.js("$('repoBadge').textContent"),lang+': installed version was replaced by remote')
-   check(page.js("$('updateBanner').classList.contains('show')"),lang+': update notification banner is hidden')
-   check(not any(x['path']=='/admin/update/upgrade' for x in events),lang+': update check posted an upgrade')
-   page.js("window.__confirms=[];upgradeNow()")
-   wait("window.__confirms.length===1")
-   if lang=='en':check('Update and restart' in page.js("window.__confirms[0]"),'en: manual confirmation is not localized')
-   check(not any(x['path']=='/admin/update/upgrade' for x in events),lang+': cancelled confirmation still upgraded')
+   check(VERSION in page.js("$('localVerPill').textContent"),lang+': local version pill mismatch')
+   check(page.js("Boolean(document.getElementById('importFile'))") is True,lang+': document import input missing')
+   page.js("openAddAccountModal('cookie')")
+   check(page.js("$('addAccountDialog').open") is True,lang+': add account dialog did not open')
+   page.js("switchAddMode('file')")
+   check(page.js("$('addModeFile').style.display!== 'none'") is True,lang+': switch to file import mode failed')
+   page.js("closeAddAccountModal()")
+   page.js("$('accSearch').value='Fixture-3';onSearchInput()")
+   check(page.js("document.querySelectorAll('#poolBody tr').length") == 1,lang+': search filter did not match single row')
+   page.js("clearSearch()")
+   wait("document.querySelectorAll('#poolBody tr').length===8")
+   page.js("toggleAccSelect('fixture00000', true)")
+   check(page.js("$('bulkBar').classList.contains('show')") is True,lang+': bulk action bar did not appear')
+   page.js("clearSelection()")
    page.js("goTab('media')")
    wait("document.querySelectorAll('#mediaGrid .tile').length===2")
    check(page.js("document.querySelectorAll('#mediaGrid video').length===0"),lang+': video elements preload in media list')
@@ -112,22 +117,16 @@ with tempfile.TemporaryDirectory(prefix='muse-layout-',dir=Path.home()) as home:
    text=page.js("document.querySelector('#tab-tasks tbody').innerText")
    check('Fixture-0' in text,lang+': task account is not visible')
    for word in (['Queue','Generate','Total']if lang=='en'else['排队','生成','总计']):check(word in text,lang+': task duration missing '+word)
-   server_state['mode']='unknown'
-   page.js("loadRepoStatus(true)",await_promise=True)
-   badge=page.js("$('repoBadge').textContent")
-   check('已是最新'not in badge and'Up to date'not in badge,lang+': unknown remote was reported current')
-   if lang=='en':check('unconfirmed'in badge.lower(),'en: unknown state is not localized')
-   server_state['mode']='update'
-   page.js("loadRepoStatus(true);goTab('pool')")
+   page.js("goTab('pool')")
    print('UI_FEATURE_PROBE',lang,json.dumps({'errors':feature_errors,'original_video_requests':[x['path']for x in network if x['path'].endswith('.mp4')]}),flush=True)
    for width in ([1920] if args.probe_only else [2560,1920,1536,1440,1366,1280,768,390,320]):
     page.send('Emulation.setDeviceMetricsOverride',{'width':width,'height':1080,'deviceScaleFactor':1,'mobile':False})
     time.sleep(.15);m=page.js(measure);print(json.dumps({'lang':lang,**m}),flush=True)
-    assert m['mainWidth']>=width-24,'Page does not fill the viewport'
+    assert m['shellWidth']>=width-24,'Page does not fill the viewport'
     assert m['bodyWidth']<=width+1,'Page overflows the viewport'
     if width>=1280:assert m['tableScroll']<=m['tableWidth']+1,'Desktop account controls need horizontal scrolling'
     assert m['noteDisplay']=='table-cell' and m['noteWhiteSpace']=='normal','Notes must retain table-cell layout and wrap'
-    assert m['buttons']==8
+    assert m['buttons']==3
     if width==1920 and not args.probe_only and args.screenshots:
      page.js("document.querySelector('#poolBody').scrollIntoView({block:'end'})")
      image=page.send('Page.captureScreenshot',{'format':'png'})
@@ -153,10 +152,13 @@ with tempfile.TemporaryDirectory(prefix='muse-layout-',dir=Path.home()) as home:
    try:page.send('Browser.close')
    except Exception:pass
    page.close()
-  try:os.killpg(proc.pid,signal.SIGTERM)
-  except ProcessLookupError:pass
-  try:proc.wait(timeout=8)
-  except subprocess.TimeoutExpired:proc.kill();proc.wait()
-  try:os.killpg(proc.pid,signal.SIGKILL)
-  except ProcessLookupError:pass
+  if os.name=='nt':
+   subprocess.run(['taskkill','/F','/T','/PID',str(proc.pid)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False)
+  else:
+   try:os.killpg(proc.pid,signal.SIGTERM)
+   except ProcessLookupError:pass
+   try:proc.wait(timeout=8)
+   except subprocess.TimeoutExpired:proc.kill();proc.wait()
+   try:os.killpg(proc.pid,signal.SIGKILL)
+   except ProcessLookupError:pass
   time.sleep(.2);log.close();server.shutdown();server.server_close()
