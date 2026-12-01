@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 
 Write-Host "==========================================" -ForegroundColor Cyan
@@ -28,6 +28,11 @@ if ($LASTEXITCODE -ne 0) {
 if (-not (Test-Path ".env") -and (Test-Path ".env.example")) {
     Copy-Item ".env.example" ".env"
     Write-Host "[提示] 已自动创建默认配置文件 .env" -ForegroundColor Yellow
+}
+
+& $venvPy tools\ensure_port.py
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
 }
 
 Write-Host "[3/3] 正在启动 MUSE2API 服务 (http://127.0.0.1:18610/admin)..." -ForegroundColor Green

@@ -6,33 +6,33 @@
 <title>muse2api · 控制台</title>
 <style>
   :root{
-    --bg-canvas:#09090b;
-    --bg-sidebar:#0c0d12;
-    --bg-surface:#11131a;
-    --bg-elevated:#181b25;
-    --bg-input:#0d0f15;
-    --border-subtle:rgba(255,255,255,.06);
-    --border-default:rgba(255,255,255,.10);
-    --border-strong:rgba(255,255,255,.16);
+    --bg-canvas:#0b0b0b;
+    --bg-sidebar:#111111;
+    --bg-surface:#161616;
+    --bg-elevated:#1f1f1f;
+    --bg-input:#0e0e0e;
+    --border-subtle:rgba(255,255,255,.08);
+    --border-default:rgba(255,255,255,.12);
+    --border-strong:rgba(255,255,255,.18);
     --border-focus:#3b82f6;
-    --text-primary:#f4f4f5;
-    --text-secondary:#a1a1aa;
-    --text-muted:#71717a;
+    --text-primary:#f5f5f5;
+    --text-secondary:#b5b5b5;
+    --text-muted:#8c8c8c;
     --accent:#3b82f6;
     --accent-hover:#2563eb;
     --accent-soft:rgba(59,130,246,.12);
     --ok:#10b981;
-    --ok-soft:rgba(16,185,129,.12);
+    --ok-soft:rgba(16,185,129,.10);
     --warn:#f59e0b;
-    --warn-soft:rgba(245,158,11,.12);
+    --warn-soft:rgba(245,158,11,.10);
     --bad:#ef4444;
-    --bad-soft:rgba(239,68,68,.12);
+    --bad-soft:rgba(239,68,68,.10);
     --purple:#8b5cf6;
     --radius-lg:12px;
     --radius-md:8px;
     --radius-sm:6px;
     --sidebar-w:220px;
-    --topbar-h:56px;
+    --topbar-h:58px;
   }
 
   *{box-sizing:border-box}
@@ -41,7 +41,7 @@
     margin:0;
     background:var(--bg-canvas);
     color:var(--text-primary);
-    font:13.5px/1.55 "Inter","Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    font:13px/1.55 "Inter","Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
     -webkit-font-smoothing:antialiased;
   }
   a{color:var(--accent);text-decoration:none}
@@ -51,8 +51,8 @@
 
   ::-webkit-scrollbar{width:6px;height:6px}
   ::-webkit-scrollbar-track{background:transparent}
-  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:999px}
-  ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.22)}
+  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:999px}
+  ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.24)}
 
   /* ================= App Shell 布局 ================= */
   .app-shell{display:flex;min-height:100vh;width:100%}
@@ -64,7 +64,7 @@
   }
   .app-shell.collapsed .sidebar{width:64px;flex-basis:64px}
   .sb-head{
-    height:var(--topbar-h);padding:0 14px;display:flex;align-items:center;gap:10px;
+    height:var(--topbar-h);padding:0 16px;display:flex;align-items:center;gap:10px;
     border-bottom:1px solid var(--border-subtle);overflow:hidden;
   }
   .sb-logo{
@@ -74,21 +74,21 @@
     border:1px solid rgba(59,130,246,.35);color:#60a5fa;
   }
   .sb-brand{display:flex;flex-direction:column;min-width:0}
-  .sb-brand b{font-size:14.5px;letter-spacing:-.2px;color:var(--text-primary);white-space:nowrap}
-  .sb-brand span{font-size:11px;color:var(--text-muted);white-space:nowrap}
+  .sb-brand b{font-size:15px;letter-spacing:-.2px;color:var(--text-primary);white-space:nowrap}
+  .sb-brand span{font-size:12px;color:var(--text-muted);white-space:nowrap}
   .app-shell.collapsed .sb-brand,
   .app-shell.collapsed .nav-label,
   .app-shell.collapsed .nav-badge,
   .app-shell.collapsed .sb-ver-text{display:none}
 
-  .sb-nav{flex:1;padding:12px 10px;display:flex;flex-direction:column;gap:4px;overflow-y:auto}
+  .sb-nav{flex:1;padding:14px 10px;display:flex;flex-direction:column;gap:5px;overflow-y:auto}
   .nav-item{
     position:relative;display:flex;align-items:center;gap:10px;width:100%;
     padding:9px 11px;border:0;border-radius:var(--radius-md);
     background:transparent;color:var(--text-secondary);cursor:pointer;
-    font-size:13.5px;font-weight:500;text-align:left;transition:.14s;
+    font-size:13px;font-weight:500;text-align:left;transition:.14s;
   }
-  .nav-item:hover{background:rgba(255,255,255,.04);color:var(--text-primary)}
+  .nav-item:hover{background:rgba(255,255,255,.05);color:var(--text-primary)}
   .nav-item.active{background:var(--accent-soft);color:var(--text-primary)}
   .nav-item.active::before{
     content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;
@@ -97,37 +97,37 @@
   .nav-item svg{flex:0 0 18px;width:18px;height:18px;color:inherit}
   .nav-label{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .nav-badge{
-    font-size:11px;padding:1px 7px;border-radius:999px;
-    background:rgba(255,255,255,.06);color:var(--text-secondary);
+    font-size:12px;padding:1px 7px;border-radius:999px;
+    background:rgba(255,255,255,.07);color:var(--text-secondary);
     font-variant-numeric:tabular-nums;
   }
   .app-shell.collapsed .nav-item{justify-content:center;padding:10px}
 
   .sb-foot{
-    padding:10px;border-top:1px solid var(--border-subtle);
+    padding:12px 10px;border-top:1px solid var(--border-subtle);
     display:flex;align-items:center;justify-content:space-between;gap:8px;
   }
   .ver-pill{
-    font-size:11.5px;color:var(--text-muted);padding:3px 8px;border-radius:6px;
-    background:rgba(255,255,255,.03);border:1px solid var(--border-subtle);white-space:nowrap;
+    font-size:12px;color:var(--text-muted);padding:3px 8px;border-radius:6px;
+    background:rgba(255,255,255,.04);border:1px solid var(--border-subtle);white-space:nowrap;
   }
   .app-shell.collapsed .sb-foot{justify-content:center}
   .app-shell.collapsed .ver-pill{display:none}
 
   .main-wrap{flex:1;min-width:0;display:flex;flex-direction:column}
   .topbar{
-    height:var(--topbar-h);padding:0 20px;
-    background:rgba(9,9,11,.85);backdrop-filter:blur(12px);
+    height:var(--topbar-h);padding:0 24px;
+    background:rgba(11,11,11,.88);backdrop-filter:blur(12px);
     border-bottom:1px solid var(--border-subtle);
     display:flex;align-items:center;justify-content:space-between;gap:12px;
     position:sticky;top:0;z-index:20;
   }
   .tb-left{display:flex;align-items:center;gap:10px;min-width:0}
-  .tb-title{margin:0;font-size:15px;font-weight:600;letter-spacing:-.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tb-title{margin:0;font-size:16px;font-weight:600;letter-spacing:-.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tb-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 
   .status-pill{
-    display:inline-flex;align-items:center;gap:6px;padding:5px 10px;
+    display:inline-flex;align-items:center;gap:6px;padding:5px 11px;
     border-radius:999px;font-size:12px;color:var(--text-secondary);
     background:var(--bg-surface);border:1px solid var(--border-default);white-space:nowrap;
   }
@@ -142,7 +142,7 @@
   .key-pill.miss{border-color:rgba(245,158,11,.6);background:var(--warn-soft);color:var(--warn)}
   .key-pill.ok{border-color:rgba(16,185,129,.35)}
 
-  .workspace{flex:1;padding:20px 24px 36px;width:100%;max-width:1480px;margin:0 auto}
+  .workspace{flex:1;padding:24px 28px 44px;width:100%;max-width:1480px;margin:0 auto}
   .tab{display:none}.tab.active{display:block;animation:fadeIn .16s ease}
   @keyframes fadeIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 
@@ -150,16 +150,16 @@
   button,.btn{
     display:inline-flex;align-items:center;justify-content:center;gap:6px;
     border-radius:var(--radius-md);border:1px solid transparent;
-    padding:8px 13px;font-size:13px;font-weight:500;font-family:inherit;
+    padding:8px 14px;font-size:13px;font-weight:500;font-family:inherit;
     cursor:pointer;transition:.14s;white-space:nowrap;background:var(--accent);color:#fff;
   }
   button:hover,.btn:hover{background:var(--accent-hover)}
   button:active,.btn:active{transform:translateY(1px)}
   button:disabled,.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
   button.secondary,.btn.secondary{background:var(--bg-elevated);border-color:var(--border-default);color:var(--text-primary)}
-  button.secondary:hover,.btn.secondary:hover{background:#202431;border-color:var(--border-strong)}
+  button.secondary:hover,.btn.secondary:hover{background:#272727;border-color:var(--border-strong)}
   button.ghost,.btn.ghost{background:transparent;border-color:var(--border-default);color:var(--text-secondary)}
-  button.ghost:hover,.btn.ghost:hover{background:rgba(255,255,255,.05);color:var(--text-primary);border-color:var(--border-strong)}
+  button.ghost:hover,.btn.ghost:hover{background:rgba(255,255,255,.06);color:var(--text-primary);border-color:var(--border-strong)}
   button.danger,.btn.danger{background:transparent;border-color:rgba(239,68,68,.35);color:var(--bad)}
   button.danger:hover,.btn.danger:hover{background:var(--bad-soft);border-color:rgba(239,68,68,.55)}
   button.danger-solid{background:var(--bad);color:#fff}
@@ -168,15 +168,15 @@
     width:30px;height:30px;padding:0;border-radius:var(--radius-sm);
     background:transparent;border:1px solid transparent;color:var(--text-secondary);
   }
-  button.icon-btn:hover{background:rgba(255,255,255,.07);border-color:var(--border-default);color:var(--text-primary)}
+  button.icon-btn:hover{background:rgba(255,255,255,.08);border-color:var(--border-default);color:var(--text-primary)}
   button.icon-btn.ok-tint:hover{color:var(--ok);border-color:rgba(16,185,129,.35);background:var(--ok-soft)}
-  button.mini{padding:5px 10px;font-size:12px;border-radius:var(--radius-sm)}
+  button.mini,.btn.mini{padding:5px 10px;font-size:12px;border-radius:var(--radius-sm)}
   svg.ic{width:16px;height:16px;flex:0 0 16px}
   svg.ic-sm{width:14px;height:14px;flex:0 0 14px}
   svg.spin-ic{animation:spin .8s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
 
-  label{display:block;font-size:12.5px;color:var(--text-secondary);margin-bottom:6px;font-weight:500}
+  label{display:block;font-size:12px;color:var(--text-secondary);margin-bottom:6px;font-weight:500}
   input[type=text],input[type=number],input[type=password],input[type=search],textarea,select{
     width:100%;background:var(--bg-input);color:var(--text-primary);
     border:1px solid var(--border-default);border-radius:var(--radius-md);
@@ -205,7 +205,7 @@
   /* ================= 提示条 & 卡片 ================= */
   .alert-bar{
     display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
-    padding:11px 14px;border-radius:var(--radius-lg);margin-bottom:16px;
+    padding:12px 16px;border-radius:var(--radius-lg);margin-bottom:18px;
     border:1px solid rgba(245,158,11,.35);background:rgba(245,158,11,.08);
     font-size:13px;color:var(--text-primary);
   }
@@ -215,40 +215,40 @@
 
   .card{
     background:var(--bg-surface);border:1px solid var(--border-default);
-    border-radius:var(--radius-lg);padding:18px;margin-bottom:16px;
+    border-radius:var(--radius-lg);padding:20px;margin-bottom:18px;
   }
-  .card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
-  .card-title{margin:0;font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:8px}
-  .hint{font-size:12.5px;color:var(--text-secondary);margin:0}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .card-title{margin:0;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .hint{font-size:12px;color:var(--text-secondary);margin:0}
 
   /* ================= KPI 统计卡片 ================= */
   .kpi-grid{
     display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));
-    gap:12px;margin-bottom:16px;
+    gap:14px;margin-bottom:18px;
   }
   .kpi-card{
     background:var(--bg-surface);border:1px solid var(--border-default);border-radius:var(--radius-lg);
-    padding:14px 16px;cursor:pointer;transition:.14s;text-align:left;width:100%;
-    display:flex;flex-direction:column;gap:8px;
+    padding:16px 18px;cursor:pointer;transition:.14s;text-align:left;width:100%;
+    display:flex;flex-direction:column;gap:10px;
   }
   .kpi-card:hover{border-color:var(--border-strong);background:var(--bg-elevated);transform:none}
   .kpi-card.active{border-color:var(--accent);background:rgba(59,130,246,.08)}
   .kpi-top{display:flex;align-items:center;justify-content:space-between;width:100%;color:var(--text-secondary);font-size:12px}
-  .kpi-val{font-size:24px;font-weight:650;letter-spacing:-.4px;color:var(--text-primary);font-variant-numeric:tabular-nums}
+  .kpi-val{font-size:26px;line-height:1.15;font-weight:650;letter-spacing:-.4px;color:var(--text-primary);font-variant-numeric:tabular-nums}
   .kpi-card.ok .kpi-val{color:var(--ok)}
   .kpi-card.bad .kpi-val{color:var(--bad)}
   .kpi-card.warn .kpi-val{color:var(--warn)}
 
   /* ================= 工具栏 & 筛选 ================= */
   .toolbar{
-    display:flex;align-items:center;justify-content:space-between;gap:10px;
-    flex-wrap:wrap;margin-bottom:12px;
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    flex-wrap:wrap;margin-bottom:14px;
   }
-  .toolbar-left{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1;min-width:220px}
+  .toolbar-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;min-width:220px}
   .toolbar-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .search-box{position:relative;flex:1;min-width:190px;max-width:300px}
   .search-box svg.search-ic{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-muted);pointer-events:none;width:15px;height:15px}
-  .search-box input{padding-left:32px;padding-right:28px;height:34px}
+  .search-box input{padding-left:32px;padding-right:28px;height:36px}
   .search-clear{
     position:absolute;right:6px;top:50%;transform:translateY(-50%);
     width:20px;height:20px;padding:0;border:0;background:transparent;color:var(--text-muted);display:none;
@@ -257,25 +257,25 @@
   .search-clear:hover{color:var(--text-primary);background:transparent}
 
   .filter-pills{
-    display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:var(--radius-md);
+    display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:var(--radius-md);
     background:var(--bg-input);border:1px solid var(--border-default);flex-wrap:wrap;
   }
   .filter-pill{
-    padding:4px 10px;border-radius:6px;font-size:12px;border:0;
+    padding:5px 11px;border-radius:6px;font-size:12px;border:0;
     background:transparent;color:var(--text-secondary);
   }
-  .filter-pill:hover{color:var(--text-primary);background:rgba(255,255,255,.04)}
+  .filter-pill:hover{color:var(--text-primary);background:rgba(255,255,255,.05)}
   .filter-pill.active{background:var(--bg-elevated);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,.35)}
 
   .bulk-bar{
     display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
-    padding:9px 14px;border-radius:var(--radius-md);margin-bottom:12px;
+    padding:10px 16px;border-radius:var(--radius-md);margin-bottom:14px;
     background:rgba(59,130,246,.10);border:1px solid rgba(59,130,246,.32);
   }
   .bulk-bar.show{display:flex}
   .bulk-bar-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 
-  /* ================= 表格 ================= */
+  /* ================= 表格与溢出控制 ================= */
   .table-card{
     background:var(--bg-surface);border:1px solid var(--border-default);
     border-radius:var(--radius-lg);overflow:hidden;
@@ -283,59 +283,106 @@
   .tblwrap{overflow-x:auto;width:100%}
   table{width:100%;border-collapse:collapse;font-size:13px}
   th{
-    background:rgba(255,255,255,.02);color:var(--text-secondary);font-weight:500;font-size:12px;
-    text-align:left;padding:10px 14px;border-bottom:1px solid var(--border-subtle);white-space:nowrap;
+    background:rgba(255,255,255,.03);color:var(--text-secondary);font-weight:500;font-size:12px;
+    text-align:left;padding:11px 14px;border-bottom:1px solid var(--border-subtle);white-space:nowrap;
   }
-  td{padding:12px 14px;border-bottom:1px solid var(--border-subtle);vertical-align:middle}
+  td{padding:13px 14px;border-bottom:1px solid var(--border-subtle);vertical-align:middle}
   tbody tr:last-child td{border-bottom:0}
-  tbody tr:hover{background:rgba(255,255,255,.025)}
-  tbody tr.selected{background:rgba(59,130,246,.07)}
+  tbody tr:hover{background:rgba(255,255,255,.04)}
+  tbody tr.selected{background:rgba(59,130,246,.08)}
   .chk{width:15px;height:15px;accent-color:var(--accent);cursor:pointer;vertical-align:middle}
 
-  .acc-main{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-  .acc-name{font-weight:600;color:var(--text-primary)}
-  .acc-id{font-size:11px;color:var(--text-muted);background:rgba(255,255,255,.04);padding:1px 6px;border-radius:4px}
+  .acc-main{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;min-width:0}
+  .acc-name{
+    font-weight:600;color:var(--text-primary);max-width:168px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;transition:.14s;
+  }
+  .acc-name:hover{color:#93c5fd}
+  .acc-id{
+    flex-shrink:0;font-size:12px;color:var(--text-muted);background:rgba(255,255,255,.06);
+    padding:1px 6px;border-radius:4px;cursor:pointer;border:1px solid transparent;
+  }
+  .acc-id:hover{color:var(--text-primary);border-color:var(--border-default)}
   .proxy-chip{
-    display:inline-flex;align-items:center;gap:5px;margin-top:5px;padding:2px 8px;
-    border-radius:999px;font-size:11.5px;color:var(--text-secondary);
+    display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:3px 9px;
+    border-radius:999px;font-size:12px;color:var(--text-secondary);
     background:var(--bg-input);border:1px solid var(--border-subtle);
-    cursor:pointer;max-width:220px;transition:.14s;
+    cursor:pointer;max-width:225px;transition:.14s;
   }
   .proxy-chip:hover{border-color:var(--border-strong);color:var(--text-primary)}
   .proxy-chip span.txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
   .badge{
-    display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;
-    padding:2px 8px;border-radius:999px;border:1px solid transparent;white-space:nowrap;
+    display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;
+    padding:2px 9px;border-radius:999px;border:1px solid transparent;white-space:nowrap;
   }
-  .badge.ok{color:var(--ok);background:var(--ok-soft);border-color:rgba(16,185,129,.25)}
-  .badge.bad{color:var(--bad);background:var(--bad-soft);border-color:rgba(239,68,68,.25)}
-  .badge.warn{color:var(--warn);background:var(--warn-soft);border-color:rgba(245,158,11,.25)}
-  .badge.mute{color:var(--text-secondary);background:rgba(255,255,255,.05);border-color:var(--border-subtle)}
-  .badge.info{color:#60a5fa;background:var(--accent-soft);border-color:rgba(59,130,246,.25)}
-  .badge-dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+  .badge.ok{color:var(--ok);background:var(--ok-soft);border-color:rgba(16,185,129,.30)}
+  .badge.bad{color:var(--bad);background:var(--bad-soft);border-color:rgba(239,68,68,.30)}
+  .badge.warn{color:var(--warn);background:var(--warn-soft);border-color:rgba(245,158,11,.30)}
+  .badge.mute{color:var(--text-secondary);background:rgba(255,255,255,.06);border-color:var(--border-subtle)}
+  .badge.info{color:#60a5fa;background:var(--accent-soft);border-color:rgba(59,130,246,.30)}
+  .badge-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
 
-  .exp-sub{margin-top:5px;font-size:11.5px;color:var(--text-secondary);display:flex;align-items:center;gap:6px}
-  .quota-box{min-width:130px}
+  .exp-sub{margin-top:6px;font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px}
+  .quota-box{min-width:130px;max-width:175px}
   .quota-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
-  .qbar{height:5px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:5px}
+  .qbar{height:5px;border-radius:999px;background:rgba(255,255,255,.10);overflow:hidden;margin-top:6px}
   .qbar > span{display:block;height:100%;border-radius:999px;background:var(--ok)}
   .qbar > span.warn{background:var(--warn)}
   .qbar > span.bad{background:var(--bad)}
 
   .ellip{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle}
-  #poolBody td.note-cell{max-width:240px;white-space:normal;overflow-wrap:anywhere}
-  .acts{display:flex;align-items:center;gap:4px;justify-content:flex-end;white-space:nowrap}
+  .clamp-2{
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+    overflow:hidden;overflow-wrap:anywhere;line-height:1.48;
+  }
+  .inline-inspect{
+    display:inline-flex;align-items:center;gap:3px;margin-top:4px;padding:0;border:0;
+    background:transparent;color:#60a5fa;font-size:12px;font-weight:500;cursor:pointer;
+  }
+  .inline-inspect:hover{background:transparent;color:#93c5fd;text-decoration:underline}
+  .inline-inspect.err{color:#f87171}
+  .inline-inspect.err:hover{color:#fca5a5}
+  .prompt-preview{
+    display:block;max-width:260px;min-width:160px;padding:4px 6px;margin:-4px -6px;
+    border-radius:6px;border:0;background:transparent;color:var(--text-primary);
+    text-align:left;font-weight:400;white-space:normal;cursor:pointer;transition:.14s;
+  }
+  .prompt-preview:hover{background:rgba(255,255,255,.06)}
+  .task-id-line{
+    display:inline-block;max-width:185px;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap;vertical-align:bottom;cursor:pointer;color:var(--text-primary);
+  }
+  .task-id-line:hover{color:#93c5fd}
+  .task-acc-sub{
+    display:block;max-width:195px;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap;font-size:12px;color:var(--text-muted);margin-top:3px;
+  }
+  .task-err-text{
+    color:#fca5a5;font-size:12px;max-width:230px;
+  }
+  #poolBody td.note-cell{min-width:170px;max-width:265px;white-space:normal;overflow-wrap:anywhere}
+  .acts{display:flex;align-items:center;gap:5px;justify-content:flex-end;white-space:nowrap}
 
   .empty-state{
-    padding:46px 20px;text-align:center;color:var(--text-secondary);
+    padding:48px 20px;text-align:center;color:var(--text-secondary);
     display:flex;flex-direction:column;align-items:center;gap:12px;
   }
   .empty-ic{
     width:44px;height:44px;border-radius:12px;display:grid;place-items:center;
-    background:rgba(255,255,255,.04);border:1px solid var(--border-default);color:var(--text-muted);
+    background:rgba(255,255,255,.05);border:1px solid var(--border-default);color:var(--text-muted);
   }
   .empty-acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:4px}
+
+  .pager{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+    margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle);
+    font-size:12px;color:var(--text-secondary);
+  }
+  .pager-info{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .pager-ctrl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .pager-ctrl select{width:auto;min-width:88px;padding:4px 8px;height:28px;font-size:12px}
+  .pager-btn{height:28px;min-width:28px;padding:0 10px;font-size:12px}
 
   /* ================= 浮层菜单 ================= */
   .menu-pop{
@@ -397,8 +444,8 @@
   .dz-sub{font-size:12px;color:var(--text-secondary);margin-top:4px}
   .tpl-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--text-secondary)}
   .tpl-btn{
-    display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:6px;
-    background:var(--bg-elevated);border:1px solid var(--border-default);color:var(--text-primary);font-size:11.5px;
+    display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:6px;
+    background:var(--bg-elevated);border:1px solid var(--border-default);color:var(--text-primary);font-size:12px;
   }
   .tpl-btn:hover{border-color:var(--accent);text-decoration:none}
 
@@ -414,15 +461,15 @@
     margin-top:14px;border:1px solid var(--border-subtle);border-radius:9px;background:var(--bg-input);
   }
   details.fold summary{
-    padding:9px 12px;cursor:pointer;font-size:12.5px;font-weight:500;color:var(--text-secondary);
+    padding:9px 12px;cursor:pointer;font-size:12px;font-weight:500;color:var(--text-secondary);
     list-style:none;display:flex;align-items:center;justify-content:space-between;
   }
   details.fold summary::-webkit-details-marker{display:none}
   details.fold[open] summary{color:var(--text-primary);border-bottom:1px solid var(--border-subtle)}
-  .fold-body{padding:11px 12px;font-size:12.5px;color:var(--text-secondary);line-height:1.7}
+  .fold-body{padding:11px 12px;font-size:12px;color:var(--text-secondary);line-height:1.7}
   .fold-body ol{margin:0;padding-left:18px}
 
-  /* 右侧设置抽屉 */
+  /* 右侧抽屉与详情诊断组件 */
   .drawer-backdrop{
     position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.6);backdrop-filter:blur(2px);
     display:none;
@@ -433,16 +480,35 @@
     background:var(--bg-surface);border-left:1px solid var(--border-strong);
     display:flex;flex-direction:column;transform:translateX(100%);transition:transform .2s ease;
   }
+  .drawer.wide{width:min(480px,100vw)}
   .drawer.open{transform:translateX(0)}
-  .drawer-body{flex:1;overflow-y:auto;padding:18px 20px;display:flex;flex-direction:column;gap:18px}
+  .drawer-body{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:18px}
   .drawer-sec{padding-bottom:16px;border-bottom:1px solid var(--border-subtle)}
-  .drawer-sec:last-child{border-bottom:0}
-  .drawer-sec h4{margin:0 0 10px;font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:7px}
+  .drawer-sec:last-child{border-bottom:0;padding-bottom:0}
+  .drawer-sec h4{margin:0 0 10px;font-size:13px;font-weight:600;color:var(--text-primary);display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .drawer-sec h4 > span{display:inline-flex;align-items:center;gap:7px}
+  .drawer-foot{
+    padding:14px 20px;border-top:1px solid var(--border-subtle);background:var(--bg-sidebar);
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;
+  }
+  .kv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .kv-item{
+    padding:10px 12px;border-radius:var(--radius-md);
+    background:var(--bg-input);border:1px solid var(--border-subtle);min-width:0;
+  }
+  .kv-label{font-size:12px;color:var(--text-muted);margin-bottom:3px}
+  .kv-val{font-size:13px;color:var(--text-primary);font-weight:500;overflow-wrap:anywhere}
+  .codebox{
+    background:var(--bg-input);border:1px solid var(--border-default);border-radius:var(--radius-md);
+    padding:12px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;
+    line-height:1.65;color:var(--text-primary);white-space:pre-wrap;overflow-wrap:anywhere;
+    max-height:240px;overflow-y:auto;margin:0;
+  }
   .copyline{display:flex;gap:6px;align-items:center}
   .copyline input{flex:1;min-width:0;font-family:ui-monospace,monospace;font-size:12px}
 
   /* ================= 媒体库 & 接口调试 & 文档 ================= */
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
   .tile{
     position:relative;background:var(--bg-surface);border:1px solid var(--border-default);
     border-radius:var(--radius-lg);overflow:hidden;transition:.16s;
@@ -450,21 +516,52 @@
   .tile:hover{border-color:var(--border-strong);transform:translateY(-2px)}
   .tile.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   .tile .check-tag{
-    position:absolute;top:8px;left:8px;z-index:3;display:flex;align-items:center;justify-content:center;
-    width:24px;height:24px;border-radius:6px;background:rgba(9,9,11,.8);
-    border:1px solid var(--border-default);cursor:pointer;
+    position:absolute;top:10px;left:10px;z-index:3;display:flex;align-items:center;justify-content:center;
+    width:26px;height:26px;border-radius:7px;background:rgba(11,11,11,.78);backdrop-filter:blur(6px);
+    border:1px solid rgba(255,255,255,.16);cursor:pointer;
   }
   .tile .check-tag input{width:14px;height:14px;margin:0;accent-color:var(--accent);cursor:pointer}
-  .tile .thumb{height:155px;background:#050608;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;width:100%;padding:0;border:0;border-radius:0;cursor:pointer;color:#fff}
+  .tile .type-tag{
+    position:absolute;top:10px;right:10px;z-index:3;pointer-events:none;
+    padding:3px 8px;border-radius:999px;font-size:12px;font-weight:500;
+    color:var(--text-primary);background:rgba(11,11,11,.78);backdrop-filter:blur(6px);
+    border:1px solid rgba(255,255,255,.16);
+  }
+  .tile .thumb{
+    aspect-ratio:16 / 10;width:100%;background:#0a0a0a;
+    display:flex;align-items:center;justify-content:center;overflow:hidden;
+    position:relative;padding:0;border:0;border-radius:0;cursor:pointer;color:#fff;
+  }
+  .tile .thumb::after{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(180deg,rgba(0,0,0,.18) 0%,transparent 35%,transparent 65%,rgba(0,0,0,.35) 100%);
+    opacity:.7;transition:.16s;
+  }
+  .tile:hover .thumb::after{opacity:1}
   .tile .thumb img{width:100%;height:100%;object-fit:contain;display:block}
   .tile .thumb img[hidden]{display:none}
   .tile .play-icon{
-    position:absolute;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;
-    background:rgba(9,9,11,.72);border:1px solid rgba(255,255,255,.22);pointer-events:none;
+    position:absolute;z-index:2;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;
+    background:rgba(11,11,11,.78);backdrop-filter:blur(4px);border:1px solid rgba(255,255,255,.25);pointer-events:none;
   }
-  .tile .meta{padding:10px 12px;font-size:12px;color:var(--text-secondary)}
-  .tile .meta .nm{font-family:ui-monospace,monospace;color:var(--text-primary);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .tile .meta .ac{display:flex;gap:6px;margin-top:8px;align-items:center}
+  .tile .meta{padding:12px 14px;font-size:12px;color:var(--text-secondary);display:flex;flex-direction:column;gap:5px}
+  .tile .nm-row{display:flex;align-items:center;gap:6px;min-width:0}
+  .tile .meta .nm{flex:1;min-width:0;font-family:ui-monospace,monospace;color:var(--text-primary);font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tile .nm-copy{width:24px;height:24px;flex:0 0 24px;color:var(--text-muted)}
+  .tile .nm-copy:hover{color:var(--text-primary)}
+  .tile .sub-time{font-size:12px;color:var(--text-muted)}
+  .tile .meta .ac{display:flex;gap:6px;margin-top:4px;align-items:center}
+  .tile-btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:4px;height:28px;
+    padding:0 10px;border-radius:var(--radius-sm);font-size:12px;font-weight:500;
+    background:var(--bg-elevated);border:1px solid var(--border-default);color:var(--text-primary);
+    cursor:pointer;text-decoration:none;transition:.14s;
+  }
+  .tile-btn:hover{background:#272727;border-color:var(--border-strong);text-decoration:none}
+  .tile-btn.primary-tint{background:var(--accent-soft);border-color:rgba(59,130,246,.32);color:#93c5fd}
+  .tile-btn.primary-tint:hover{background:rgba(59,130,246,.22);border-color:rgba(59,130,246,.5)}
+  .tile-del{margin-left:auto;width:28px;height:28px;color:var(--bad)}
+  .tile-del:hover{background:var(--bad-soft);border-color:rgba(239,68,68,.35);color:#fca5a5}
 
   dialog.media-dialog{
     width:min(920px,calc(100vw - 24px));max-height:calc(100dvh - 28px);padding:16px;
@@ -472,7 +569,7 @@
   }
   dialog.media-dialog::backdrop{background:rgba(0,0,0,.78)}
   .media-dialog header{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-  .media-dialog h2{margin:0;flex:1;min-width:0;font-size:14.5px;overflow-wrap:anywhere}
+  .media-dialog h2{margin:0;flex:1;min-width:0;font-size:15px;overflow-wrap:anywhere}
   .media-dialog video{display:block;width:100%;max-height:74dvh;background:#000;border-radius:8px}
 
   .play-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px}
@@ -481,20 +578,20 @@
   .result{margin-top:14px;padding:14px;background:var(--bg-input);border:1px dashed var(--border-default);border-radius:var(--radius-md);display:none}
   .result.show{display:block}
   .result img,.result video{max-width:100%;max-height:380px;border-radius:8px;display:block;margin-top:10px;background:#000}
-  pre.out{background:#050608;border:1px solid var(--border-subtle);border-radius:8px;padding:12px;overflow:auto;max-height:260px;font-size:12px;color:#86efac;margin:10px 0 0;white-space:pre-wrap;word-break:break-all}
+  pre.out{background:#0a0a0a;border:1px solid var(--border-subtle);border-radius:8px;padding:12px;overflow:auto;max-height:260px;font-size:12px;color:#86efac;margin:10px 0 0;white-space:pre-wrap;word-break:break-all}
 
-  .doc h4{margin:18px 0 8px;font-size:13.5px;font-weight:600;color:var(--text-primary)}
+  .doc h4{margin:18px 0 8px;font-size:13px;font-weight:600;color:var(--text-primary)}
   pre.code{
-    background:#050608;border:1px solid var(--border-subtle);border-radius:9px;
-    padding:14px;overflow:auto;font-size:12px;line-height:1.65;color:#cbd5e1;position:relative;margin:8px 0 14px;
+    background:#0a0a0a;border:1px solid var(--border-subtle);border-radius:9px;
+    padding:14px;overflow:auto;font-size:12px;line-height:1.65;color:#d4d4d4;position:relative;margin:8px 0 14px;
   }
   pre.code .cp{
-    position:absolute;top:8px;right:8px;font-size:11px;padding:3px 9px;
+    position:absolute;top:8px;right:8px;font-size:12px;padding:3px 9px;
     background:var(--bg-elevated);border:1px solid var(--border-default);color:var(--text-secondary);
     border-radius:6px;cursor:pointer;
   }
   pre.code .cp:hover{color:var(--text-primary);border-color:var(--border-strong)}
-  .k{color:#c084fc}.s{color:#86efac}.c{color:#64748b}
+  .k{color:#c084fc}.s{color:#86efac}.c{color:#8c8c8c}
 
   /* ================= Toast ================= */
   #toasts{position:fixed;right:18px;bottom:18px;z-index:99;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
@@ -549,6 +646,7 @@
       <button class="nav-item" data-t="tasks" onclick="goTab('tasks')">
         <span class="nav-ic" data-icon="listChecks"></span>
         <span class="nav-label">任务记录</span>
+        <span class="nav-badge" id="navTaskCount">0</span>
       </button>
       <button class="nav-item" data-t="media" onclick="goTab('media')">
         <span class="nav-ic" data-icon="image"></span>
@@ -702,15 +800,21 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h3 class="card-title">生成任务记录 <span class="badge mute" id="taskCount">0</span></h3>
-              <p class="hint" style="margin-top:4px">异步图片与视频任务实时追踪，支持查看排队、生成及总耗时。</p>
+              <h3 class="card-title">生成任务记录 <span class="badge mute tabular" id="taskCount">0</span></h3>
+              <p class="hint" style="margin-top:4px">异步图片与视频任务实时追踪，点击任意提示词或报错可查看完整原文。</p>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <div class="filter-pills" id="taskFilterPills" role="group" aria-label="任务状态筛选">
+                <button type="button" class="filter-pill active" data-tfilter="all" onclick="setTaskFilter('all')">全部</button>
+                <button type="button" class="filter-pill" data-tfilter="completed" onclick="setTaskFilter('completed')">成功</button>
+                <button type="button" class="filter-pill" data-tfilter="processing" onclick="setTaskFilter('processing')">处理中</button>
+                <button type="button" class="filter-pill" data-tfilter="failed" onclick="setTaskFilter('failed')">失败</button>
+              </div>
               <button class="secondary mini" onclick="loadTasks()"><span class="btn-ic" data-icon="refresh"></span><span>刷新</span></button>
               <button class="danger mini" onclick="clearTasks()"><span class="btn-ic" data-icon="trash"></span><span>清空全部</span></button>
             </div>
           </div>
-          <div class="tblwrap">
+          <div class="tblwrap" style="border:1px solid var(--border-subtle);border-radius:var(--radius-md)">
             <table>
               <thead>
                 <tr>
@@ -724,9 +828,10 @@
                   <th style="text-align:right">操作</th>
                 </tr>
               </thead>
-              <tbody id="taskBody"><tr><td colspan="8" style="padding:32px;text-align:center;color:var(--text-secondary)">加载中…</td></tr></tbody>
+              <tbody id="taskBody"><tr><td colspan="8" style="padding:36px;text-align:center;color:var(--text-secondary)">加载中…</td></tr></tbody>
             </table>
           </div>
+          <div class="pager" id="taskPager" style="display:none"></div>
         </div>
       </section>
 
@@ -735,16 +840,22 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h3 class="card-title">媒体库 <span class="badge mute" id="mediaCount">0</span></h3>
+              <h3 class="card-title">媒体库 <span class="badge mute tabular" id="mediaCount">0</span></h3>
               <p class="hint" style="margin-top:4px">已落盘的生成图片与视频，视频列表按需加载缩略图，点击播放再读取视频流。</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <div class="filter-pills" id="mediaFilterPills" role="group" aria-label="媒体类型筛选">
+                <button type="button" class="filter-pill active" data-mfilter="all" onclick="setMediaFilter('all')">全部</button>
+                <button type="button" class="filter-pill" data-mfilter="image" onclick="setMediaFilter('image')">图片</button>
+                <button type="button" class="filter-pill" data-mfilter="video" onclick="setMediaFilter('video')">视频</button>
+              </div>
               <button class="secondary mini" onclick="loadMedia()"><span class="btn-ic" data-icon="refresh"></span><span>刷新</span></button>
               <button class="secondary mini" id="btnSelectAllMedia" onclick="toggleSelectAllMedia()">全选</button>
               <button class="danger mini" id="btnDelSelectedMedia" onclick="delSelectedMedia()" style="display:none">删除选中 (<span id="selMediaCount">0</span>)</button>
             </div>
           </div>
           <div class="grid" id="mediaGrid"><div class="empty-state">加载中…</div></div>
+          <div class="pager" id="mediaPager" style="display:none"></div>
         </div>
       </section>
 
@@ -815,27 +926,27 @@
             </div>
           </div>
 
-          <h4>1. 可用模型与端点</h4>
+          <h4>1. 可用模型与多模态支持限制</h4>
           <div class="tblwrap">
             <table>
-              <thead><tr><th>模型 ID</th><th>能力说明</th><th>接口路径</th></tr></thead>
+              <thead><tr><th>模型 ID</th><th>输入能力</th><th>输出与接口</th><th>限制说明</th></tr></thead>
               <tbody>
-                <tr><td class="mono">muse-spark</td><td>文本 / 代码对话（支持流式 SSE）</td><td class="mono">POST /v1/chat/completions<br>POST /v1/responses</td></tr>
-                <tr><td class="mono">muse-image</td><td>文生图 / 图像编辑 / 异步图片任务</td><td class="mono">POST /v1/images/generations<br>POST /v1/images/edits<br>POST /v1/images/tasks</td></tr>
-                <tr><td class="mono">muse-video</td><td>文生视频 / 首帧与多图参考生视频</td><td class="mono">POST /v1/videos → GET /v1/videos/{id}</td></tr>
+                <tr><td class="mono">muse-spark</td><td>文本 + 图片 / 视频 / 音频 / 文档（OpenAI <code>content</code> 块或 <code>images</code>/<code>videos</code>/<code>audios</code>/<code>files</code>）</td><td class="mono">文本（SSE 流式/同步）<br>POST /v1/chat/completions<br>POST /v1/responses</td><td>单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s；不支持 <code>tool_calls</code></td></tr>
+                <tr><td class="mono">muse-image</td><td>文本 + 图片 / 视频 / 音频 / 文档（JSON 数组或 multipart 上传）</td><td class="mono">图片（url / b64_json）<br>POST /v1/images/generations<br>POST /v1/images/edits<br>POST /v1/images/tasks</td><td>单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s；异步图片队列上限 8</td></tr>
+                <tr><td class="mono">muse-video</td><td>文本 + 图片 / 视频 / 音频 / 文档（首帧图或多参考素材）</td><td class="mono">视频（仅异步轮询）<br>POST /v1/videos → GET /v1/videos/{id}</td><td>单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s</td></tr>
               </tbody>
             </table>
           </div>
           <p class="hint" style="margin-top:8px" data-i18n="models-hint">
-            客户端传 <code>gpt-4o</code>、<code>gpt-5</code>、<code>claude-sonnet-4</code>、<code>dall-e-3</code> 等常见别名会自动映射到对应能力；除 <code>/healthz</code>、<code>/readyz</code>、<code>/v1/media/*</code> 外，其余接口需在请求头携带 <code>Authorization: Bearer &lt;API Key&gt;</code>。
+            支持格式：图片(jpg/png/gif/webp/heic/heif/avif)、视频(mp4/mov/webm/3gp)、音频(mp3/wav/m4a/ogg/flac/aac/opus)、文档(pdf/doc/docx)。常用别名如 <code>gpt-4o</code>、<code>gpt-5</code>、<code>claude-sonnet-4</code>、<code>dall-e-3</code> 自动映射。除 <code>/healthz</code>、<code>/readyz</code>、<code>/v1/media/*</code> 外，其余接口需携带 <code>Authorization: Bearer &lt;API Key&gt;</code>。
           </p>
 
           <h4>2. Windows PowerShell / curl 调用示例</h4>
-          <pre class="code"><span class="cp" onclick="cp(this)">复制</span><span class="c"># 对话补全（支持 "stream": true）</span>
+          <pre class="code"><span class="cp" onclick="cp(this)">复制</span><span class="c"># 纯文本或图文多模态对话（支持 "stream": true）</span>
 curl.exe -X POST "http://127.0.0.1:18610/v1/chat/completions" ^
   -H "Authorization: Bearer YOUR_MUSE2API_KEY" ^
   -H "Content-Type: application/json" ^
-  -d "{\"model\":\"muse-spark\",\"messages\":[{\"role\":\"user\",\"content\":\"写一个 Python 快排\"}]}"
+  -d "{\"model\":\"muse-spark\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"描述这张图\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"https://example.com/a.png\"}}]}]}"
 
 <span class="c"># 异步生图与轮询</span>
 curl.exe -X POST "http://127.0.0.1:18610/v1/images/tasks" ^
@@ -1138,6 +1249,111 @@ print(s)</pre>
   <div id="mediaPlayer"></div>
 </dialog>
 
+<!-- ==================== 账号诊断详情抽屉 ==================== -->
+<div class="drawer-backdrop" id="accountInspectorBackdrop" onclick="closeAccountInspector()"></div>
+<aside class="drawer wide" id="accountInspectorDrawer" aria-label="账号诊断详情">
+  <div class="modal-head">
+    <h2 id="insTitle"><span class="btn-ic" data-icon="shieldAlert"></span><span id="insLabel" data-no-i18n>账号详情</span><span id="insStatusBadge"></span></h2>
+    <button type="button" class="icon-btn" onclick="closeAccountInspector()" aria-label="关闭" data-icon="x"></button>
+  </div>
+  <div class="drawer-body">
+    <div class="drawer-sec">
+      <h4><span><span class="btn-ic" data-icon="users"></span><span>基础属性与网络链路</span></span></h4>
+      <div class="kv-grid">
+        <div class="kv-item">
+          <div class="kv-label">账号 ID</div>
+          <div class="kv-val mono" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <span id="insId" style="overflow:hidden;text-overflow:ellipsis" data-no-i18n>—</span>
+            <button type="button" class="icon-btn" style="width:24px;height:24px;flex-shrink:0" onclick="copyText($('insId').textContent)" title="复制 ID" data-icon="copy"></button>
+          </div>
+        </div>
+        <div class="kv-item">
+          <div class="kv-label">Cookie 有效期</div>
+          <div class="kv-val tabular" id="insExpiry">—</div>
+        </div>
+        <div class="kv-item">
+          <div class="kv-label">出口代理节点</div>
+          <div class="kv-val mono" id="insProxy" data-no-i18n>—</div>
+        </div>
+        <div class="kv-item">
+          <div class="kv-label">最近活跃 / 额度检测</div>
+          <div class="kv-val tabular" id="insLastUsed">—</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="drawer-sec">
+      <h4><span><span class="btn-ic" data-icon="gauge"></span><span>套餐与额度详情</span></span></h4>
+      <div class="kv-grid">
+        <div class="kv-item">
+          <div class="kv-label">当前方案与已用</div>
+          <div class="kv-val tabular" id="insQuotaPlan">—</div>
+        </div>
+        <div class="kv-item">
+          <div class="kv-label">补充额度 / 重置周期</div>
+          <div class="kv-val mono tabular" id="insQuotaExtra">—</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="drawer-sec">
+      <h4>
+        <span><span class="btn-ic" data-icon="terminal"></span><span>完整动态 / 报错信息</span></span>
+        <button type="button" class="ghost mini" onclick="copyInspectorNote()"><span class="btn-ic" data-icon="copy"></span><span>复制全文</span></button>
+      </h4>
+      <pre class="codebox" id="insNoteBox" data-no-i18n>—</pre>
+    </div>
+  </div>
+  <div class="drawer-foot">
+    <button type="button" class="secondary mini" id="insBtnTest" onclick="inspectorAction('test')"><span class="btn-ic" data-icon="play"></span><span>测试连接</span></button>
+    <button type="button" class="secondary mini" id="insBtnKeepalive" onclick="inspectorAction('keepalive')"><span class="btn-ic" data-icon="zap"></span><span>静默保活</span></button>
+    <button type="button" class="secondary mini" onclick="inspectorAction('proxy')"><span class="btn-ic" data-icon="network"></span><span>配置代理</span></button>
+    <button type="button" class="mini" onclick="inspectorAction('cookie')"><span class="btn-ic" data-icon="key"></span><span>更新 Cookie</span></button>
+  </div>
+</aside>
+
+<!-- ==================== 任务详情弹窗 ==================== -->
+<dialog id="taskDetailDialog" class="modal" style="width:min(680px,calc(100vw - 24px))" aria-labelledby="tdTitle">
+  <div class="modal-head">
+    <h2 id="tdTitle"><span class="btn-ic" data-icon="listChecks"></span><span>任务详情</span><span id="tdStatusBadge"></span></h2>
+    <button type="button" class="icon-btn" onclick="$('taskDetailDialog').close()" aria-label="关闭"></button>
+  </div>
+  <div class="modal-body" style="display:flex;flex-direction:column;gap:16px">
+    <div class="kv-grid">
+      <div class="kv-item">
+        <div class="kv-label">任务 ID</div>
+        <div class="kv-val mono" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+          <span id="tdId" style="overflow:hidden;text-overflow:ellipsis" data-no-i18n>—</span>
+          <button type="button" class="icon-btn" style="width:24px;height:24px;flex-shrink:0" onclick="copyTaskField('id')" title="复制" data-icon="copy"></button>
+        </div>
+      </div>
+      <div class="kv-item">
+        <div class="kv-label">执行账号 / 耗时</div>
+        <div class="kv-val tabular" id="tdMeta">—</div>
+      </div>
+    </div>
+
+    <div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+        <span style="font-size:13px;font-weight:600;color:var(--text-primary)">完整提示词 <span class="hint mono tabular" id="tdPromptLen" style="margin-left:6px"></span></span>
+        <button type="button" class="ghost mini" onclick="copyTaskField('prompt')"><span class="btn-ic" data-icon="copy"></span><span>复制 Prompt</span></button>
+      </div>
+      <pre class="codebox" id="tdPrompt" data-no-i18n>—</pre>
+    </div>
+
+    <div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+        <span style="font-size:13px;font-weight:600;color:var(--text-primary)" id="tdOutLabel">结果 / 报错详情</span>
+        <button type="button" class="ghost mini" id="tdCopyOutBtn" onclick="copyTaskField('output')"><span class="btn-ic" data-icon="copy"></span><span>复制内容</span></button>
+      </div>
+      <div id="tdOutputWrap"></div>
+    </div>
+  </div>
+  <div class="modal-foot">
+    <button type="button" class="secondary" onclick="$('taskDetailDialog').close()">关闭</button>
+  </div>
+</dialog>
+
 <div id="toasts"></div>
 
 <script>
@@ -1362,12 +1578,17 @@ const I18N_EN = {
   "开始生成图片": "Generate Image",
   "开始生成视频": "Generate Video",
   "对外 API 接入速查（Windows 本地版）": "API Quick Reference (Windows Local)",
-  "1. 可用模型与端点": "1. Models & Endpoints",
+  "1. 可用模型与多模态支持限制": "1. Models & Multimodal Limits",
   "模型 ID": "Model ID",
-  "接口路径": "Endpoints",
-  "文本 / 代码对话（支持流式 SSE）": "Text / code chat (SSE streaming)",
-  "文生图 / 图像编辑 / 异步图片任务": "Text-to-image / edits / async tasks",
-  "文生视频 / 首帧与多图参考生视频": "Text-to-video / image-to-video",
+  "输入能力": "Input Capabilities",
+  "输出与接口": "Output & Endpoints",
+  "限制说明": "Limits",
+  "文本 + 图片 / 视频 / 音频 / 文档（OpenAI <code>content</code> 块或 <code>images</code>/<code>videos</code>/<code>audios</code>/<code>files</code>）": "Text + image/video/audio/document (OpenAI content blocks or images/videos/audios/files)",
+  "文本 + 图片 / 视频 / 音频 / 文档（JSON 数组或 multipart 上传）": "Text + image/video/audio/document (JSON arrays or multipart upload)",
+  "文本 + 图片 / 视频 / 音频 / 文档（首帧图或多参考素材）": "Text + image/video/audio/document (start frame or multi-ref)",
+  "单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s；不支持 <code>tool_calls</code>": "Max 10 files, 40 MiB each, 100 MiB total, video <= 120s; no tool_calls",
+  "单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s；异步图片队列上限 8": "Max 10 files, 40 MiB each, 100 MiB total, video <= 120s; 8 queued image tasks max",
+  "单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s": "Max 10 files, 40 MiB each, 100 MiB total, video <= 120s",
   "2. Windows PowerShell / curl 调用示例": "2. PowerShell / curl Examples",
   "3. Python（OpenAI SDK + 视频异步轮询）": "3. Python (OpenAI SDK + Video Polling)",
   "4. 管理接口汇总": "4. Admin API Endpoints",
@@ -1429,6 +1650,48 @@ const I18N_EN = {
   "会话有效，可正常生成": "Session valid; ready to generate",
   "会话有效": "Session valid",
   "已生成新 Key 并立即生效，本页已自动更新": "New API Key generated and applied",
+  "可用": "Healthy",
+  "异常": "Error",
+  "未检测": "Untested",
+  "成功": "Succeeded",
+  "处理中": "Processing",
+  "失败": "Failed",
+  "查看详情 ↗": "Inspect ↗",
+  "报错详情 ↗": "Error Trace ↗",
+  "账号诊断详情": "Account Inspector",
+  "基础属性与网络链路": "Identity & Network Route",
+  "账号 ID": "Account ID",
+  "Cookie 有效期": "Cookie Expiry",
+  "出口代理节点": "Egress Proxy",
+  "最近活跃 / 额度检测": "Last Used / Checked",
+  "套餐与额度详情": "Plan & Quota Details",
+  "当前方案与已用": "Plan & Usage",
+  "补充额度 / 重置周期": "Extra Quota / Reset",
+  "完整动态 / 报错信息": "Full Activity / Error Log",
+  "复制全文": "Copy Log",
+  "测试连接": "Test Session",
+  "静默保活": "Keep Alive",
+  "任务详情": "Task Inspector",
+  "任务 ID": "Task ID",
+  "执行账号 / 耗时": "Account / Elapsed",
+  "完整提示词": "Full Prompt",
+  "复制 Prompt": "Copy Prompt",
+  "结果 / 报错详情": "Output / Error Details",
+  "复制内容": "Copy Content",
+  "复制 ID": "Copy ID",
+  "复制完整 ID": "Copy Full ID",
+  "复制文件名": "Copy Filename",
+  "点击查看完整详情": "Click to view inspector",
+  "点击查看完整提示词": "Click to view full prompt",
+  "没有符合条件的任务": "No tasks match the selected filter",
+  "异步图片与视频任务实时追踪，点击任意提示词或报错可查看完整原文。": "Track async image & video jobs; click any prompt or error to inspect full text.",
+  "永久有效或未设置": "Permanent or unset",
+  "无附加备注": "No note available",
+  "首页": "First",
+  "上一页": "Prev",
+  "下一页": "Next",
+  "末页": "Last",
+  "没有符合条件的媒体文件": "No media files match the selected filter",
 };
 const I18N_EN_HTML = {
   "auth-banner": "<b>Enter your API Key to manage the account pool</b> — Click \"API Key\" or Settings on the top right and paste the <code>m2a_</code> key from <code>.env</code>.",
@@ -1438,6 +1701,9 @@ const I18N_EN_HTML = {
   "models-hint": "Aliases such as <code>gpt-4o</code>, <code>gpt-5</code>, <code>claude-sonnet-4</code>, and <code>dall-e-3</code> map automatically. All endpoints except <code>/healthz</code>, <code>/readyz</code>, and <code>/v1/media/*</code> require <code>Authorization: Bearer &lt;API Key&gt;</code>.",
 };
 const I18N_EN_PATTERNS = [
+  ["(\\d+) 字符", "$1 chars"],
+  ["共 (\\d+) [条张] · 第 (\\d+) / (\\d+) 页", "$1 total · Page $2 / $3"],
+  ["(\\d+) [条张]/页", "$1 / page"],
   ["(\\d+) 秒前", "$1s ago"],
   ["(\\d+) 分钟前", "$1m ago"],
   ["(\\d+) 小时前", "$1h ago"],
@@ -1646,6 +1912,7 @@ const TAB_TITLES = {
 
 function goTab(name) {
   closeRowMenu();
+  closeAccountInspector();
   closeMediaPreview();
   toggleMobileNav(false);
   document.querySelectorAll('#mainNav .nav-item').forEach(b => b.classList.toggle('active', b.dataset.t === name));
@@ -1804,6 +2071,13 @@ function expiryBadge(a) {
   return `<div class="exp-sub tabular" style="color:${color}" title="${fmtTime(ts)}">${t('剩 ' + txt)}</div>`;
 }
 
+function buildStatusBadge(a) {
+  if (!a.enabled) return `<span class="badge mute"><span class="badge-dot"></span>${t('已禁用')}</span>`;
+  if (a.ok === true) return `<span class="badge ok"><span class="badge-dot"></span>${t('可用')}</span>`;
+  if (a.ok === false) return `<span class="badge bad"><span class="badge-dot"></span>${t('异常')}</span>`;
+  return `<span class="badge warn"><span class="badge-dot"></span>${t('未检测')}</span>`;
+}
+
 function quotaCell(a) {
   const q = a.quota;
   if (!q || !q.found) {
@@ -1822,7 +2096,7 @@ function quotaCell(a) {
       <span style="color:var(--text-secondary)">${pct != null ? t('已用 ' + pct + '%') : '—'}</span>
     </div>
     ${pct != null ? `<div class="qbar"><span class="${cls}" style="width:${Math.min(100, Math.max(0, pct))}%"></span></div>` : ''}
-    ${q.extra_left ? `<div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:3px">+${esc(q.extra_left)}</div>` : ''}
+    ${q.extra_left ? `<div class="mono tabular" style="font-size:12px;color:var(--text-muted);margin-top:4px">+${esc(q.extra_left)}</div>` : ''}
   </div>`;
 }
 
@@ -1858,26 +2132,21 @@ function renderPool() {
 
   $('poolBody').innerHTML = list.map(a => {
     const isSel = selectedAccIds.has(a.id);
-    const ok = a.ok;
-    const statusBadge = !a.enabled
-      ? `<span class="badge mute"><span class="badge-dot"></span>${t('已禁用')}</span>`
-      : ok === true
-      ? `<span class="badge ok"><span class="badge-dot"></span>${t('● 可用')}</span>`
-      : ok === false
-      ? `<span class="badge bad"><span class="badge-dot"></span>${t('● 异常')}</span>`
-      : `<span class="badge warn"><span class="badge-dot"></span>${t('○ 未检测')}</span>`;
+    const statusBadge = buildStatusBadge(a);
     const missBadge = a.essential_ok ? '' : `<span class="badge bad">${t('缺核心')}</span>`;
     const proxySt = a.proxy_status;
     const proxyDotColor = !a.proxy ? 'var(--text-muted)'
       : proxySt?.proxy_reachable === true ? 'var(--ok)'
       : proxySt?.proxy_reachable === false ? 'var(--bad)' : 'var(--warn)';
     const proxyText = a.proxy?.server || t('默认网络');
+    const noteRaw = (a.note || '').trim();
+    const showInspect = noteRaw.length > 44 || a.ok === false || !a.essential_ok;
     return `<tr class="${isSel ? 'selected' : ''}">
       <td><input type="checkbox" class="chk" ${isSel ? 'checked' : ''} onchange="toggleAccSelect('${a.id}', this.checked)" aria-label="选择账号"></td>
       <td>
         <div class="acc-main">
-          <span class="acc-name">${esc(a.label)}</span>
-          <span class="acc-id mono">${esc(a.id.slice(0, 8))}</span>
+          <span class="acc-name" onclick="openAccountInspector('${a.id}')" title="${esc(a.label)} — ${t('点击查看完整详情')}">${esc(a.label)}</span>
+          <span class="acc-id mono" onclick="copyText('${a.id}')" title="${t('复制完整 ID')}: ${esc(a.id)}">${esc(a.id.slice(0, 8))}</span>
         </div>
         <button type="button" class="proxy-chip" onclick="openProxy('${a.id}')" title="${esc(proxyText)}">
           <span class="led" style="background:${proxyDotColor}"></span>
@@ -1890,8 +2159,9 @@ function renderPool() {
       </td>
       <td>${quotaCell(a)}</td>
       <td class="note-cell">
-        <div class="mono" style="font-size:11.5px;color:var(--text-muted)" title="${a.last_used ? fmtTime(a.last_used) : ''}">${ago(a.last_used)}</div>
-        <div style="font-size:12px;color:var(--text-secondary);margin-top:3px" title="${esc(a.note || '')}">${esc((a.note || '—').slice(0, 72))}</div>
+        <div class="mono tabular" style="font-size:12px;color:var(--text-muted)" title="${a.last_used ? fmtTime(a.last_used) : ''}">${ago(a.last_used)}</div>
+        <div class="clamp-2" style="font-size:12px;color:var(--text-secondary);margin-top:4px" title="${esc(noteRaw)}">${esc(noteRaw || '—')}</div>
+        ${showInspect ? `<button type="button" class="inline-inspect ${a.ok === false ? 'err' : ''}" onclick="openAccountInspector('${a.id}')">${t('查看详情 ↗')}</button>` : ''}
       </td>
       <td>
         <div class="acts">
@@ -1984,6 +2254,7 @@ function openRowMenu(aid, label, btn) {
   if (_menuAccId === aid && menu.classList.contains('open')) { closeRowMenu(); return; }
   _menuAccId = aid;
   menu.innerHTML = `
+    <button type="button" class="menu-item" onclick="closeRowMenu();openAccountInspector('${aid}')">${ICONS.shieldAlert}<span>${t('账号诊断详情')}</span></button>
     <button type="button" class="menu-item" onclick="closeRowMenu();queryQuota('${aid}')">${ICONS.gauge}<span>${t('刷新额度')}</span></button>
     <button type="button" class="menu-item" onclick="closeRowMenu();openProxy('${aid}')">${ICONS.network}<span>${t('配置代理')}</span></button>
     <button type="button" class="menu-item" onclick="closeRowMenu();openUpdateCookie('${aid}','${esc(label)}')">${ICONS.key}<span>${t('更新 Cookie')}</span></button>
@@ -1994,7 +2265,7 @@ function openRowMenu(aid, label, btn) {
   menu.classList.add('open');
   const rect = btn.getBoundingClientRect();
   const mw = menu.offsetWidth || 170;
-  const mh = menu.offsetHeight || 210;
+  const mh = menu.offsetHeight || 240;
   const left = Math.max(8, Math.min(window.innerWidth - mw - 8, rect.right - mw));
   const top = (rect.bottom + 6 + mh > window.innerHeight) ? Math.max(8, rect.top - mh - 6) : rect.bottom + 6;
   menu.style.left = left + 'px';
@@ -2008,7 +2279,57 @@ document.addEventListener('click', e => {
   if (!e.target.closest('#rowActionMenu') && !e.target.closest('.acts')) closeRowMenu();
 });
 window.addEventListener('resize', closeRowMenu);
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeRowMenu(); closeSettingsDrawer(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeRowMenu(); closeSettingsDrawer(); closeAccountInspector(); } });
+
+/* ================= 账号诊断抽屉 ================= */
+let _inspectorAccId = null;
+function openAccountInspector(aid) {
+  _inspectorAccId = aid;
+  renderAccountInspector();
+  $('accountInspectorBackdrop').classList.add('open');
+  $('accountInspectorDrawer').classList.add('open');
+}
+function closeAccountInspector() {
+  _inspectorAccId = null;
+  $('accountInspectorBackdrop').classList.remove('open');
+  $('accountInspectorDrawer').classList.remove('open');
+}
+function renderAccountInspector() {
+  if (!_inspectorAccId) return;
+  const a = accounts.find(x => x.id === _inspectorAccId);
+  if (!a) { closeAccountInspector(); return; }
+  $('insLabel').textContent = a.label || a.id;
+  $('insStatusBadge').innerHTML = buildStatusBadge(a) + (a.essential_ok ? '' : ` <span class="badge bad">${t('缺核心')}</span>`);
+  $('insId').textContent = a.id;
+  $('insExpiry').innerHTML = a.expires_at ? `${fmtTime(a.expires_at)}<div style="margin-top:2px">${expiryBadge(a)}</div>` : `<span style="color:var(--text-muted)">${t('永久有效或未设置')}</span>`;
+  $('insProxy').textContent = a.proxy?.server || t('默认网络');
+  $('insLastUsed').textContent = a.last_used ? `${fmtTime(a.last_used)} (${ago(a.last_used)})` : t('从未');
+  const q = a.quota;
+  if (q && q.found) {
+    const pct = q.weekly_used_pct != null ? `${q.weekly_used_pct}%` : '—';
+    $('insQuotaPlan').textContent = `${q.plan || '—'} · ${pct}`;
+    $('insQuotaExtra').textContent = [q.extra_left ? '+' + q.extra_left : '', q.weekly_reset || '', q.checked_at ? fmtTime(q.checked_at) : ''].filter(Boolean).join(' · ') || '—';
+  } else {
+    $('insQuotaPlan').textContent = t('未查');
+    $('insQuotaExtra').textContent = '—';
+  }
+  const noteText = (a.note || '').trim();
+  const box = $('insNoteBox');
+  box.textContent = noteText || t('无附加备注');
+  box.style.color = a.ok === false ? '#fca5a5' : 'var(--text-primary)';
+}
+function copyInspectorNote() {
+  copyText($('insNoteBox').textContent);
+}
+async function inspectorAction(action) {
+  if (!_inspectorAccId) return;
+  const a = accounts.find(x => x.id === _inspectorAccId);
+  if (!a) return;
+  if (action === 'proxy') { closeAccountInspector(); openProxy(a.id); return; }
+  if (action === 'cookie') { closeAccountInspector(); openUpdateCookie(a.id, a.label); return; }
+  if (action === 'test') { await testAcc(a.id, $('insBtnTest')); renderAccountInspector(); return; }
+  if (action === 'keepalive') { await keepaliveOne(a.id, $('insBtnKeepalive')); renderAccountInspector(); }
+}
 
 async function loadPool() {
   try {
@@ -2034,6 +2355,7 @@ async function loadPool() {
       bar.classList.remove('show');
     }
     renderPool();
+    if (_inspectorAccId) renderAccountInspector();
   } catch (e) {
     $('poolBody').innerHTML = authOK === false
       ? `<tr><td colspan="6" style="padding:36px;text-align:center;color:var(--text-secondary)">${t('请先在设置中填入 API Key')}</td></tr>`
@@ -2364,33 +2686,166 @@ function taskDuration(task) {
   return `${LANG === 'en' ? 'Queue' : '排队'} ${queue.toFixed(1)}s<br>${LANG === 'en' ? 'Generate' : '生成'} ${generation.toFixed(1)}s<br>${LANG === 'en' ? 'Total' : '总计'} ${total.toFixed(1)}s`;
 }
 
+function renderPager(elId, state, onPageFn, onSizeFn, sizeOptions, unit) {
+  const el = $(elId);
+  if (!el) return;
+  if (!state.total) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = 'flex';
+  const tp = Math.max(1, state.totalPages || 1);
+  const p = Math.min(Math.max(1, state.page || 1), tp);
+  const opts = sizeOptions.map(n => `<option value="${n}" ${n === state.pageSize ? 'selected' : ''}>${t(`${n} ${unit}/页`)}</option>`).join('');
+  el.innerHTML = `
+    <div class="pager-info tabular">${t(`共 ${state.total} ${unit} · 第 ${p} / ${tp} 页`)}</div>
+    <div class="pager-ctrl">
+      <select aria-label="page-size" onchange="${onSizeFn}(this.value)">${opts}</select>
+      <button type="button" class="secondary pager-btn" ${p <= 1 ? 'disabled' : ''} onclick="${onPageFn}(1)">${t('首页')}</button>
+      <button type="button" class="secondary pager-btn" ${p <= 1 ? 'disabled' : ''} onclick="${onPageFn}(${p - 1})">${t('上一页')}</button>
+      <button type="button" class="secondary pager-btn" ${p >= tp ? 'disabled' : ''} onclick="${onPageFn}(${p + 1})">${t('下一页')}</button>
+      <button type="button" class="secondary pager-btn" ${p >= tp ? 'disabled' : ''} onclick="${onPageFn}(${tp})">${t('末页')}</button>
+    </div>
+  `;
+}
+
+let _allTasks = [];
+let _taskFilter = 'all';
+let _taskPage = 1;
+let _taskPageSize = 20;
+let _taskTotal = 0;
+let _taskTotalPages = 1;
+let _currentTaskDetail = null;
+
+function setTaskFilter(filter) {
+  _taskFilter = filter;
+  _taskPage = 1;
+  document.querySelectorAll('#taskFilterPills .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.tfilter === filter));
+  loadTasks();
+}
+function setTaskPage(page) {
+  _taskPage = Math.max(1, page);
+  loadTasks();
+}
+function setTaskPageSize(sz) {
+  _taskPageSize = Number(sz) || 20;
+  _taskPage = 1;
+  loadTasks();
+}
+
+function taskBadgeClass(status) {
+  return (status === 'succeeded' || status === 'completed') ? 'ok'
+    : status === 'failed' ? 'bad'
+    : (status === 'processing' || status === 'queued') ? 'info' : 'warn';
+}
+
+function renderTasks() {
+  if (!_allTasks.length) {
+    const emptyMsg = _taskFilter === 'all' ? t('暂无任务记录') : t('没有符合条件的任务');
+    $('taskBody').innerHTML = `<tr><td colspan="8" style="padding:36px;text-align:center;color:var(--text-secondary)">${emptyMsg}</td></tr>`;
+    renderPager('taskPager', {total: _taskTotal, page: _taskPage, pageSize: _taskPageSize, totalPages: _taskTotalPages}, 'setTaskPage', 'setTaskPageSize', [20, 50, 100], '条');
+    return;
+  }
+  $('taskBody').innerHTML = _allTasks.map(tk => {
+    const cls = taskBadgeClass(tk.status);
+    const accLabel = accounts.find(a => a.id === tk.account)?.label;
+    const accText = accLabel ? `${accLabel} (${tk.account.slice(0, 8)})` : (tk.account || '—');
+    let out = '—';
+    if (tk.result && tk.result.url) {
+      out = `<a href="${esc(tk.result.url)}" target="_blank">${t('查看结果')}</a> <span class="mono tabular" style="font-size:12px;color:var(--text-muted)">${fmtBytes(tk.result.bytes)}</span>`;
+    } else if (tk.error) {
+      out = `<div class="clamp-2 task-err-text" title="${esc(tk.error)}">${esc(tk.error)}</div>
+        <button type="button" class="inline-inspect err" onclick="openTaskDetail('${esc(tk.id)}')">${t('报错详情 ↗')}</button>`;
+    }
+    return `<tr>
+      <td class="mono">
+        <span class="task-id-line" onclick="copyText('${esc(tk.id)}')" title="${t('复制 ID')}: ${esc(tk.id)}">${esc(tk.id)}</span>
+        ${tk.account ? `<span class="task-acc-sub" title="${esc(accText)}">${esc(accText)} · #${tk.attempt || 1}</span>` : ''}
+      </td>
+      <td><span class="badge info">${tk.kind === 'video' ? t('视频') : t('图片')}</span></td>
+      <td>
+        <button type="button" class="prompt-preview" onclick="openTaskDetail('${esc(tk.id)}')" title="${t('点击查看完整提示词')}">
+          <span class="clamp-2">${esc(tk.prompt || '—')}</span>
+        </button>
+      </td>
+      <td><span class="badge ${cls}"><span class="badge-dot"></span>${esc(tk.status)}</span></td>
+      <td class="mono tabular">${taskDuration(tk)}</td>
+      <td class="mono tabular" style="white-space:nowrap">${fmtTime(tk.created_at)}</td>
+      <td>${out}</td>
+      <td style="text-align:right"><button class="icon-btn" onclick="delTask('${esc(tk.id)}')" title="${t('删除')}">${ICONS.trash}</button></td>
+    </tr>`;
+  }).join('');
+  renderPager('taskPager', {total: _taskTotal, page: _taskPage, pageSize: _taskPageSize, totalPages: _taskTotalPages}, 'setTaskPage', 'setTaskPageSize', [20, 50, 100], '条');
+}
+
+function openTaskDetail(id) {
+  const tk = _allTasks.find(x => x.id === id);
+  if (!tk) return;
+  _currentTaskDetail = tk;
+  $('tdId').textContent = tk.id;
+  $('tdStatusBadge').innerHTML = `<span class="badge ${taskBadgeClass(tk.status)}"><span class="badge-dot"></span>${esc(tk.status)}</span>`;
+  const accLabel = accounts.find(a => a.id === tk.account)?.label;
+  const accText = accLabel ? `${accLabel} (${tk.account.slice(0, 8)})` : (tk.account || '—');
+  $('tdMeta').innerHTML = `${esc(accText)} · #${tk.attempt || 1}<div style="font-size:12px;color:var(--text-muted);margin-top:3px">${taskDuration(tk).replace(/<br>/g, ' · ')}</div>`;
+  const promptText = tk.prompt || '—';
+  $('tdPrompt').textContent = promptText;
+  $('tdPromptLen').textContent = tk.prompt ? t(`${tk.prompt.length} 字符`) : '';
+  const wrap = $('tdOutputWrap');
+  const copyBtn = $('tdCopyOutBtn');
+  if (tk.result && tk.result.url) {
+    $('tdOutLabel').textContent = t('结果 / 报错详情');
+    copyBtn.style.display = 'inline-flex';
+    wrap.innerHTML = `<div class="codebox" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <a href="${esc(tk.result.url)}" target="_blank" style="overflow-wrap:anywhere">${esc(tk.result.url)}</a>
+      <span class="mono tabular" style="color:var(--text-muted)">${fmtBytes(tk.result.bytes)}</span>
+    </div>`;
+  } else if (tk.error) {
+    $('tdOutLabel').textContent = t('结果 / 报错详情');
+    copyBtn.style.display = 'inline-flex';
+    wrap.innerHTML = `<pre class="codebox" style="color:#fca5a5" data-no-i18n>${esc(tk.error)}</pre>`;
+  } else {
+    $('tdOutLabel').textContent = t('结果 / 报错详情');
+    copyBtn.style.display = 'none';
+    wrap.innerHTML = `<pre class="codebox" style="color:var(--text-muted)">—</pre>`;
+  }
+  $('taskDetailDialog').showModal();
+}
+
+function copyTaskField(field) {
+  if (!_currentTaskDetail) return;
+  if (field === 'id') return copyText(_currentTaskDetail.id);
+  if (field === 'prompt') return copyText(_currentTaskDetail.prompt || '');
+  if (field === 'output') return copyText(_currentTaskDetail.error || _currentTaskDetail.result?.url || '');
+}
+
 async function loadTasks() {
   try {
-    const d = await api('/admin/tasks?limit=60');
-    const ts = d.tasks || [];
-    $('taskCount').textContent = ts.length;
-    if (!ts.length) { $('taskBody').innerHTML = `<tr><td colspan="8" style="padding:32px;text-align:center;color:var(--text-secondary)">${t('暂无任务记录')}</td></tr>`; return; }
-    $('taskBody').innerHTML = ts.map(tk => {
-      const cls = (tk.status === 'succeeded' || tk.status === 'completed') ? 'ok' : tk.status === 'failed' ? 'bad'
-        : tk.status === 'processing' ? 'info' : 'warn';
-      const accLabel = accounts.find(a => a.id === tk.account)?.label;
-      const accText = accLabel ? `${accLabel} (${tk.account.slice(0, 8)})` : tk.account;
-      let out = '—';
-      if (tk.result && tk.result.url) out = `<a href="${esc(tk.result.url)}" target="_blank">${t('查看结果')}</a> <span class="mono">${fmtBytes(tk.result.bytes)}</span>`;
-      else if (tk.error) out = `<span style="color:var(--bad)" title="${esc(tk.error)}">${esc(tk.error.slice(0, 90))}</span>`;
-      return `<tr>
-        <td class="mono">${esc(tk.id)}${tk.account ? `<br><small style="color:var(--text-muted)">${esc(accText)} · #${tk.attempt || 1}</small>` : ''}</td>
-        <td><span class="badge info">${tk.kind === 'video' ? t('视频') : t('图片')}</span></td>
-        <td><span class="ellip" title="${esc(tk.prompt)}">${esc(tk.prompt)}</span></td>
-        <td><span class="badge ${cls}">${esc(tk.status)}</span></td>
-        <td class="mono tabular">${taskDuration(tk)}</td>
-        <td class="mono">${fmtTime(tk.created_at)}</td>
-        <td>${out}</td>
-        <td style="text-align:right"><button class="icon-btn" onclick="delTask('${tk.id}')" title="${t('删除')}">${ICONS.trash}</button></td>
-      </tr>`;
-    }).join('');
+    const d = await api(`/admin/tasks?page=${_taskPage}&page_size=${_taskPageSize}&status=${encodeURIComponent(_taskFilter)}`);
+    const rawList = d.tasks || [];
+    if (d.page != null) {
+      _allTasks = rawList;
+      _taskPage = d.page;
+      _taskTotal = d.total ?? rawList.length;
+      _taskTotalPages = d.total_pages ?? 1;
+      const allTotal = d.all_total ?? _taskTotal;
+      $('taskCount').textContent = _taskTotal;
+      if ($('navTaskCount')) $('navTaskCount').textContent = allTotal;
+    } else {
+      const filtered = rawList.filter(tk => {
+        if (_taskFilter === 'all') return true;
+        if (_taskFilter === 'completed') return tk.status === 'succeeded' || tk.status === 'completed';
+        if (_taskFilter === 'processing') return tk.status === 'processing' || tk.status === 'queued';
+        return tk.status === _taskFilter;
+      });
+      _taskTotal = filtered.length;
+      _taskTotalPages = Math.max(1, Math.ceil(_taskTotal / _taskPageSize));
+      _taskPage = Math.min(_taskPage, _taskTotalPages);
+      const st = (_taskPage - 1) * _taskPageSize;
+      _allTasks = filtered.slice(st, st + _taskPageSize);
+      $('taskCount').textContent = _taskTotal;
+      if ($('navTaskCount')) $('navTaskCount').textContent = rawList.length;
+    }
+    renderTasks();
   } catch (e) {
-    $('taskBody').innerHTML = `<tr><td colspan="8" style="padding:32px;text-align:center;color:var(--bad)">${esc(t('加载失败：' + e.message))}</td></tr>`;
+    $('taskBody').innerHTML = `<tr><td colspan="8" style="padding:36px;text-align:center;color:var(--bad)">${esc(t('加载失败：' + e.message))}</td></tr>`;
+    $('taskPager').style.display = 'none';
   }
 }
 async function delTask(id) {
@@ -2415,6 +2870,30 @@ async function clearTasks() {
 /* ================= 媒体库 ================= */
 let _allMedia = [];
 let _selectedMedia = new Set();
+let _mediaFilter = 'all';
+let _mediaPage = 1;
+let _mediaPageSize = 15;
+let _mediaTotal = 0;
+let _mediaTotalPages = 1;
+
+function setMediaFilter(kind) {
+  _mediaFilter = kind;
+  _mediaPage = 1;
+  _selectedMedia.clear();
+  document.querySelectorAll('#mediaFilterPills .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.mfilter === kind));
+  loadMedia();
+}
+function setMediaPage(page) {
+  _mediaPage = Math.max(1, page);
+  _selectedMedia.clear();
+  loadMedia();
+}
+function setMediaPageSize(sz) {
+  _mediaPageSize = Number(sz) || 15;
+  _mediaPage = 1;
+  _selectedMedia.clear();
+  loadMedia();
+}
 
 function releaseMediaPlayer() {
   const video = $('mediaPlayer').querySelector('video');
@@ -2496,24 +2975,44 @@ async function delSelectedMedia() {
 async function loadMedia() {
   closeMediaPreview();
   try {
-    const d = await api('/admin/media');
-    const ms = d.media || [];
+    const d = await api(`/admin/media?page=${_mediaPage}&page_size=${_mediaPageSize}&kind=${encodeURIComponent(_mediaFilter)}`);
+    const rawList = d.media || [];
+    let ms = rawList;
+    if (d.page != null) {
+      _mediaPage = d.page;
+      _mediaTotal = d.total ?? rawList.length;
+      _mediaTotalPages = d.total_pages ?? 1;
+      const allTotal = d.all_total ?? _mediaTotal;
+      $('mediaCount').textContent = _mediaTotal;
+      $('navMediaCount').textContent = allTotal;
+    } else {
+      const filtered = _mediaFilter === 'all' ? rawList : rawList.filter(m => m.kind === _mediaFilter);
+      _mediaTotal = filtered.length;
+      _mediaTotalPages = Math.max(1, Math.ceil(_mediaTotal / _mediaPageSize));
+      _mediaPage = Math.min(_mediaPage, _mediaTotalPages);
+      const st = (_mediaPage - 1) * _mediaPageSize;
+      ms = filtered.slice(st, st + _mediaPageSize);
+      $('mediaCount').textContent = _mediaTotal;
+      $('navMediaCount').textContent = d.all_total ?? rawList.length;
+    }
     _allMedia = ms;
     const validNames = new Set(ms.map(m => m.name));
     for (const name of Array.from(_selectedMedia)) if (!validNames.has(name)) _selectedMedia.delete(name);
-    $('mediaCount').textContent = ms.length;
-    $('navMediaCount').textContent = ms.length;
     if (!ms.length) {
-      $('mediaGrid').innerHTML = `<div class="empty-state" style="grid-column:1/-1">${t('还没有生成任何媒体文件')}</div>`;
+      const emptyMsg = _mediaFilter === 'all' ? t('还没有生成任何媒体文件') : t('没有符合条件的媒体文件');
+      $('mediaGrid').innerHTML = `<div class="empty-state" style="grid-column:1/-1">${emptyMsg}</div>`;
+      renderPager('mediaPager', {total: _mediaTotal, page: _mediaPage, pageSize: _mediaPageSize, totalPages: _mediaTotalPages}, 'setMediaPage', 'setMediaPageSize', [15, 30, 60], '张');
       updateMediaSelectionUI();
       return;
     }
     $('mediaGrid').innerHTML = ms.map(m => {
       const isSel = _selectedMedia.has(m.name);
+      const extTag = m.kind === 'video' ? 'VIDEO' : (m.name.split('.').pop() || 'IMG').toUpperCase().slice(0, 5);
       return `<div class="tile ${isSel ? 'selected' : ''}" data-name="${esc(m.name)}">
         <label class="check-tag" onclick="event.stopPropagation()">
           <input type="checkbox" class="tile-check" ${isSel ? 'checked' : ''} onchange="toggleMediaSelect('${esc(m.name)}')">
         </label>
+        <span class="type-tag mono tabular">${esc(extTag)} · ${fmtBytes(m.bytes)}</span>
         ${m.kind === 'video'
           ? `<button type="button" class="thumb" data-play-video aria-label="${t('播放视频')}" title="${t('播放视频')}">
               ${m.thumbnail_url ? `<img src="${esc(m.thumbnail_url)}" loading="lazy" decoding="async" alt="" onerror="this.hidden=true">` : ''}
@@ -2521,19 +3020,24 @@ async function loadMedia() {
             </button>`
           : `<div class="thumb"><img src="${esc(m.url)}" loading="lazy" alt=""></div>`}
         <div class="meta">
-          <div class="nm" title="${esc(m.name)}">${esc(m.name)}</div>
-          <div style="margin-top:3px">${fmtBytes(m.bytes)} · ${fmtTime(m.mtime)}</div>
+          <div class="nm-row">
+            <div class="nm" title="${esc(m.name)}">${esc(m.name)}</div>
+            <button type="button" class="icon-btn nm-copy" onclick="copyText('${esc(m.name)}')" title="${t('复制文件名')}">${ICONS.copy}</button>
+          </div>
+          <div class="sub-time tabular">${fmtTime(m.mtime)}</div>
           <div class="ac">
-            <a class="badge info" href="${esc(m.url)}" target="_blank" ${m.kind === 'video' ? 'data-play-video' : ''}>${t('打开')}</a>
-            <a class="badge mute" href="${esc(m.url)}" download>${t('下载')}</a>
-            <button type="button" class="badge bad" style="cursor:pointer;margin-left:auto" onclick="delSingleMedia('${esc(m.name)}')">${t('删除')}</button>
+            <a class="tile-btn primary-tint" href="${esc(m.url)}" target="_blank" ${m.kind === 'video' ? 'data-play-video' : ''}>${t('打开')}</a>
+            <a class="tile-btn" href="${esc(m.url)}" download>${t('下载')}</a>
+            <button type="button" class="icon-btn tile-del" onclick="delSingleMedia('${esc(m.name)}')" title="${t('删除')}" aria-label="${t('删除')}">${ICONS.trash}</button>
           </div>
         </div>
       </div>`;
     }).join('');
+    renderPager('mediaPager', {total: _mediaTotal, page: _mediaPage, pageSize: _mediaPageSize, totalPages: _mediaTotalPages}, 'setMediaPage', 'setMediaPageSize', [15, 30, 60], '张');
     updateMediaSelectionUI();
   } catch (e) {
     $('mediaGrid').innerHTML = `<div class="empty-state" style="grid-column:1/-1;color:var(--bad)">${esc(t('加载失败：' + e.message))}</div>`;
+    $('mediaPager').style.display = 'none';
   }
 }
 
@@ -2641,6 +3145,7 @@ async function loadStatus() {
     $('pSvc').innerHTML = `<span class="led"></span>${t('服务')} <b>${t('正常')}</b>`;
     $('pBr').className = 'status-pill hide-xs ' + (d.browser_running ? 'on' : '');
     $('pBr').innerHTML = `<span class="led"></span>${t('浏览器')} <b>${t(d.browser_running ? '运行中' : '空闲')}</b>`;
+    if (d.task_count != null && $('navTaskCount')) $('navTaskCount').textContent = d.task_count;
     $('navMediaCount').textContent = d.media_count ?? 0;
     if (d.base_url) { $('dBase').textContent = d.base_url; $('inBase').value = d.base_url; }
   } catch (e) {

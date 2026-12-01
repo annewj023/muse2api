@@ -45,7 +45,7 @@ import threading
 import time
 import uuid
 
-from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                Response, StreamingResponse)
@@ -443,7 +443,8 @@ def _renew_and_persist(acc_id: str, wake_vm: bool = True, force: bool = False) -
 
 
 def safe_chat_stream(cookies: dict, prompt: str, expires: dict | None,
-                     timeout: int, account_id: str | None):
+                     timeout: int, account_id: str | None,
+                     reference_images: list[str] | None = None):
     """Acquire a generation slot before the account lease; release both after cleanup."""
     import queue
     q = queue.Queue(maxsize=100)
@@ -496,9 +497,11 @@ def safe_chat_stream(cookies: dict, prompt: str, expires: dict | None,
                     if stop_event.is_set():
                         return
                     engine.start()
+                    chat_kw = {"account_id": cur_id, "stop_event": stop_event}
+                    if reference_images:
+                        chat_kw["reference_images"] = reference_images
                     for chunk in engine.chat_stream(
-                        cur_cookies, prompt, cur_exp, timeout,
-                        account_id=cur_id, stop_event=stop_event
+                        cur_cookies, prompt, cur_exp, timeout, **chat_kw
                     ):
                         yielded = True
                         q.put(("data", chunk))
@@ -599,6 +602,11 @@ class ChatMessage(BaseModel):
     name: str | None = None
     tool_call_id: str | None = None
     tool_calls: list | None = None
+    images: list | None = None
+    videos: list | None = None
+    audios: list | None = None
+    files: list | None = None
+    attachments: list | None = None
 
 
 class ChatRequest(BaseModel):
@@ -614,6 +622,20 @@ class ChatRequest(BaseModel):
     max_tokens: int | None = None
     timeout: int | None = None
     prompt: str | None = None       # 兼容把 prompt 直接放顶层的客户端
+    # 多模态附件字段（支持标准及常见兼容别名）
+    images: list | None = None
+    videos: list | None = None
+    audios: list | None = None
+    files: list | None = None
+    media: list | None = None
+    attachments: list | None = None
+    image: Any = None
+    image_url: Any = None
+    video: Any = None
+    video_url: Any = None
+    audio: Any = None
+    file: Any = None
+    reference_image: str | None = None
     # 下面这些声明出来只是为了「能读到」，muse.ai 端不做对应处理
     tools: list | None = None
     tool_choice: object | None = None
@@ -629,6 +651,19 @@ class ResponsesRequest(BaseModel):
     stream: bool = False
     max_output_tokens: int | None = None
     timeout: int | None = None
+    images: list | None = None
+    videos: list | None = None
+    audios: list | None = None
+    files: list | None = None
+    media: list | None = None
+    attachments: list | None = None
+    image: Any = None
+    image_url: Any = None
+    video: Any = None
+    video_url: Any = None
+    audio: Any = None
+    file: Any = None
+    reference_image: str | None = None
     tools: list | None = None
     store: bool | None = None
 
@@ -707,10 +742,14 @@ def _image_value(value: Any) -> str | None:
         return value.strip() or None
     if isinstance(value, dict):
         candidate = (value.get("image_url") or value.get("video_url") or value.get("audio_url")
-                     or value.get("file_url") or value.get("url") or value.get("b64_json")
-                     or value.get("data"))
+                     or value.get("file_url") or value.get("media_url")
+                     or value.get("image") or value.get("video") or value.get("audio")
+                     or value.get("file") or value.get("url") or value.get("uri")
+                     or value.get("src") or value.get("file_data")
+                     or value.get("b64_json") or value.get("data"))
         if isinstance(candidate, dict):
-            candidate = candidate.get("url")
+            candidate = (candidate.get("url") or candidate.get("uri")
+                         or candidate.get("file_data") or candidate.get("data"))
         return candidate.strip() if isinstance(candidate, str) and candidate.strip() else None
     return None
 
@@ -832,8 +871,57 @@ def build_image_prompt(r: ImageRequest, kinds: list[str] | None = None) -> str:
     return "，".join(parts)
 
 
-def _content_text(content) -> str:
-    """把 OpenAI 的 content 归一成纯文本（兼容多模态 list 形式）。"""
+_AUDIO_FORMAT_MIME = {
+    "mp3": "audio/mpeg", "wav": "audio/wav", "m4a": "audio/mp4",
+    "ogg": "audio/ogg", "flac": "audio/flac", "aac": "audio/aac", "opus": "audio/opus",
+}
+
+
+def _extract_item_media_ref(item: dict) -> tuple[str | None, str]:
+    """从 OpenAI/常见多模态 content 数组项提取单个参考素材引用及提示标签。"""
+    t = (item.get("type") or "").strip().lower()
+    if t in ("image_url", "input_image", "image"):
+        ref = _image_value(item.get("image_url") if "image_url" in item else item)
+        return ref, "图片"
+    if t in ("video_url", "input_video", "video"):
+        ref = _image_value(item.get("video_url") if "video_url" in item else item)
+        return ref, "视频"
+    if t in ("input_audio", "audio_url", "audio"):
+        src = item.get("input_audio") if isinstance(item.get("input_audio"), dict) else (
+            item.get("audio_url") if "audio_url" in item else item
+        )
+        if isinstance(src, dict) and src.get("data") and not str(src.get("data")).startswith(("data:", "http://", "https://")):
+            fmt = str(src.get("format") or "").strip().lower()
+            mime = _AUDIO_FORMAT_MIME.get(fmt)
+            data_str = str(src["data"]).strip()
+            ref = f"data:{mime};base64,{data_str}" if mime else data_str
+            return ref, "音频"
+        return _image_value(src), "音频"
+    if t == "inline_data" and isinstance(item.get("inline_data"), dict):
+        inl = item["inline_data"]
+        data_str = str(inl.get("data") or "").strip()
+        if data_str:
+            mime = str(inl.get("mime_type") or "").strip().lower()
+            ref = data_str if data_str.startswith("data:") else (f"data:{mime};base64,{data_str}" if mime else data_str)
+            kind = "视频" if mime.startswith("video/") else "音频" if mime.startswith("audio/") else "图片" if mime.startswith("image/") else "文档"
+            return ref, kind
+    if t == "document" and isinstance(item.get("source"), dict):
+        src = item["source"]
+        if src.get("type") == "base64" and src.get("data"):
+            mime = str(src.get("media_type") or "application/pdf").strip().lower()
+            return f"data:{mime};base64,{str(src['data']).strip()}", "文档"
+        return _image_value(src), "文档"
+    if t in ("file", "input_file", "file_url", "media", "media_url", "attachment"):
+        src = item.get("file") if isinstance(item.get("file"), dict) else (
+            item.get("media") if isinstance(item.get("media"), dict) else item
+        )
+        ref = _image_value(src)
+        return ref, ("媒体" if t in ("media", "media_url") else "文档")
+    return None, ""
+
+
+def _content_text(content, refs: list[str] | None = None) -> str:
+    """把 OpenAI 的 content 归一成纯文本，并在提供 refs 时收集内联多模态素材。"""
     if content is None:
         return ""
     if isinstance(content, str):
@@ -842,15 +930,83 @@ def _content_text(content) -> str:
         parts = []
         for item in content:
             if isinstance(item, dict):
-                t = item.get("type")
-                if t in (None, "text", "input_text", "output_text"):
+                t = (item.get("type") or "").strip().lower()
+                if t in ("", "text", "input_text", "output_text"):
                     parts.append(str(item.get("text") or ""))
-                elif t == "image_url":
-                    parts.append("[图片]")
+                else:
+                    ref, label = _extract_item_media_ref(item)
+                    if ref is not None:
+                        if refs is not None:
+                            refs.append(ref)
+                            parts.append(f"[附件{len(refs)}:{label}]")
+                        else:
+                            parts.append(f"[{label}]")
+                    elif label:
+                        parts.append(f"[{label}]")
             elif isinstance(item, str):
                 parts.append(item)
         return "\n".join(p for p in parts if p)
     return str(content)
+
+
+def _append_ref_group(refs: list[str], values: Any, field: str, labels: list[str] | None = None, tag: str = "附件") -> None:
+    if values is None:
+        return
+    if not isinstance(values, list):
+        raise HTTPException(400, f"{field} 必须是数组")
+    for index, value in enumerate(values):
+        ref = _image_value(value)
+        if not ref:
+            raise HTTPException(400, f"{field}[{index}] 不是有效素材引用")
+        refs.append(ref)
+        if labels is not None:
+            labels.append(f"[附件{len(refs)}:{tag}]")
+
+
+def _extract_chat_inputs(messages: list[ChatMessage], req) -> tuple[list[ChatMessage], list[str]]:
+    """从对话消息与顶层媒体字段中提取标准化文本消息与有序参考素材列表。"""
+    refs: list[str] = []
+    normalized: list[ChatMessage] = []
+    for m in messages:
+        text = _content_text(m.content, refs=refs) if isinstance(m.content, list) else (
+            str(m.content) if m.content is not None else ""
+        )
+        msg_tags: list[str] = []
+        for field, tag in (("images", "图片"), ("videos", "视频"), ("audios", "音频"),
+                           ("files", "文档"), ("attachments", "附件")):
+            _append_ref_group(refs, getattr(m, field, None), field, msg_tags, tag)
+        if msg_tags:
+            text = (text + "\n" + " ".join(msg_tags)).strip() if text else " ".join(msg_tags)
+        normalized.append(ChatMessage(
+            role=m.role, content=text, name=m.name,
+            tool_call_id=m.tool_call_id, tool_calls=m.tool_calls,
+        ))
+
+    for field in ("reference_image", "image_url", "image", "video_url", "video", "audio", "file"):
+        val = getattr(req, field, None)
+        if val is not None:
+            ref = _image_value(val)
+            if ref:
+                refs.append(ref)
+    for field in ("images", "videos", "audios", "files", "media", "attachments"):
+        _append_ref_group(refs, getattr(req, field, None), field)
+
+    if len(refs) > MAX_REFERENCE_IMAGES:
+        raise HTTPException(400, f"参考素材最多 {MAX_REFERENCE_IMAGES} 个（当前 {len(refs)} 个）")
+    return normalized, refs
+
+
+def _build_multimodal_chat_prompt(messages: list[ChatMessage], raw_prompt: str | None,
+                                  prepared_refs: list[str]) -> str:
+    prompt = build_chat_prompt(messages) or (raw_prompt or "").strip()
+    if prepared_refs:
+        kinds = _reference_kinds(prepared_refs)
+        legend = _reference_legend(kinds)
+        if not prompt:
+            prompt = "请结合我上传的参考附件进行理解、分析并回答。"
+        at_hint = "；提示词中的 @图N/@图片N/@视频N/@音频N/@文档N 与上述编号一致" if re.search(r"@(?:图片?|视频|音频|文档)\d+", prompt) else ""
+        prompt = f"（本次附带了 {_describe_kinds(kinds)}；{legend}{at_hint}）\n{prompt}"
+    return prompt
 
 
 def build_chat_prompt(messages: list[ChatMessage]) -> str:
@@ -2041,20 +2197,25 @@ _SSE_HEADERS = {
 }
 
 
+async def _prepare_chat_turn(messages: list[ChatMessage], req,
+                             raw_prompt: str | None = None) -> tuple[str, list[str]]:
+    """统一提取并校验对话请求中的文本与多模态参考素材。"""
+    normalized_msgs, raw_refs = _extract_chat_inputs(messages, req)
+    prepared_refs = (
+        await asyncio.to_thread(_prepare_reference_images, raw_refs)
+        if raw_refs else []
+    )
+    kinds = _reference_kinds(prepared_refs) if prepared_refs else []
+    log.info("对话预处理 model=%s 附件=%d%s", getattr(req, "model", ""),
+             len(prepared_refs), f" ({','.join(kinds)})" if kinds else "")
+    prompt = _build_multimodal_chat_prompt(normalized_msgs, raw_prompt, prepared_refs)
+    return prompt, prepared_refs
+
+
 @app.post("/v1/chat/completions")
 async def chat_completions(req: ChatRequest, response: Response = None, _=Depends(auth)):
-    """OpenAI 兼容的对话接口 —— 各类智能体客户端都能接。
-
-    说明：muse.ai 网页是**自动路由**的 agent，界面上没有模型选择器，所有请求
-    都会落到同一个网页助手（自称 Koda，底层是 Muse 系列语言模型）。所以
-    `model` 字段只用于兼容下游，不影响路由结果。
-
-    请求带 `tools` 时，会注入【工具调用协议】并把模型输出的 JSON 解析回
-    `tool_calls`（muse.ai 没有原生 function calling，这层属于协议适配）。
-
-    对话与生图/生视频共用同一个浏览器实例，靠 `GEN_LOCK` 串行。
-    """
-    prompt = build_chat_prompt(req.messages) or (req.prompt or "").strip()
+    """OpenAI 兼容的对话接口 —— 支持纯文本及图片/视频/音频/文档多模态输入。"""
+    prompt, ref_images = await _prepare_chat_turn(req.messages, req, req.prompt)
     if not prompt:
         raise HTTPException(400, "messages 为空")
 
@@ -2077,6 +2238,9 @@ async def chat_completions(req: ChatRequest, response: Response = None, _=Depend
     acc_id = acc["id"]
     cookies = acc["cookies"]
     expires = acc.get("cookies_exp")
+    stream_kw = {"account_id": acc_id}
+    if ref_images:
+        stream_kw["reference_images"] = ref_images
 
     def tool_call_deltas(calls: list[dict]) -> list[list[dict]]:
         """按 OpenAI 习惯分两片发：先 id/name，再 arguments 全文。"""
@@ -2100,7 +2264,7 @@ async def chat_completions(req: ChatRequest, response: Response = None, _=Depend
                         raw_out.append(piece)
                         yield piece
 
-                stream_gen = _tee(safe_chat_stream(cookies, prompt, expires, timeout, account_id=acc_id))
+                stream_gen = _tee(safe_chat_stream(cookies, prompt, expires, timeout, **stream_kw))
                 if not tool_note:
                     for chunk in stream_gen:
                         for piece in _pace_text(chunk):
@@ -2163,7 +2327,7 @@ async def chat_completions(req: ChatRequest, response: Response = None, _=Depend
                                  headers=_usage_headers(_SSE_HEADERS))
 
     def run() -> str:
-        return "".join(safe_chat_stream(cookies, prompt, expires, timeout, account_id=acc_id))
+        return "".join(safe_chat_stream(cookies, prompt, expires, timeout, **stream_kw))
 
     try:
         text = await asyncio.to_thread(run)
@@ -2193,7 +2357,7 @@ async def chat_completions(req: ChatRequest, response: Response = None, _=Depend
 
 
 def _responses_messages(req: ResponsesRequest) -> list[ChatMessage]:
-    """把 Responses API 的 instructions / input 归一成 messages。"""
+    """把 Responses API 的 instructions / input 归一成 messages（支持多模态内容项）。"""
     msgs: list[ChatMessage] = []
     if req.instructions:
         msgs.append(ChatMessage(role="system", content=req.instructions))
@@ -2208,12 +2372,16 @@ def _responses_messages(req: ResponsesRequest) -> list[ChatMessage]:
                 continue
             if not isinstance(item, dict):
                 continue
-            itype = item.get("type")
+            itype = (item.get("type") or "").strip().lower()
             if item.get("role"):                      # message 形态
                 msgs.append(ChatMessage(role=item["role"],
                                         content=item.get("content")))
             elif itype == "input_text":
                 msgs.append(ChatMessage(role="user", content=item.get("text")))
+            elif itype in ("input_image", "image_url", "image", "input_audio", "audio_url",
+                           "audio", "video_url", "input_video", "video", "file",
+                           "input_file", "file_url"):
+                msgs.append(ChatMessage(role="user", content=[item]))
             elif itype == "function_call_output":
                 msgs.append(ChatMessage(role="user", content="【工具执行结果】\n"
                                         + str(item.get("output") or "")))
@@ -2229,12 +2397,8 @@ def _sse_event(event: str, data: dict) -> str:
 
 @app.post("/v1/responses")
 async def responses_api(req: ResponsesRequest, response: Response = None, _=Depends(auth)):
-    """OpenAI Responses API —— 新版 Codex 默认走这个端点。
-
-    只实现 Codex 实际用到的子集：文本进 → 文本出（含流式事件）。
-    muse.ai 不会返回结构化的 tool_calls，关于工具调用的边界见 README。
-    """
-    prompt = build_chat_prompt(_responses_messages(req))
+    """OpenAI Responses API —— 支持纯文本及图片/视频/音频/文档多模态输入。"""
+    prompt, ref_images = await _prepare_chat_turn(_responses_messages(req), req)
     if not prompt:
         raise HTTPException(400, "input 为空")
 
@@ -2248,6 +2412,9 @@ async def responses_api(req: ResponsesRequest, response: Response = None, _=Depe
     mid = "msg_" + uuid.uuid4().hex[:24]
     created = int(time.time())
     acc_id, cookies, expires = acc["id"], acc["cookies"], acc.get("cookies_exp")
+    stream_kw = {"account_id": acc_id}
+    if ref_images:
+        stream_kw["reference_images"] = ref_images
 
     def envelope(status: str, text: str = "") -> dict:
         done = status == "completed"
@@ -2278,7 +2445,7 @@ async def responses_api(req: ResponsesRequest, response: Response = None, _=Depe
                     "part": {"type": "output_text", "text": "",
                              "annotations": []}})
                 full = ""
-                for chunk in safe_chat_stream(cookies, prompt, expires, timeout, account_id=acc_id):
+                for chunk in safe_chat_stream(cookies, prompt, expires, timeout, **stream_kw):
                     full += chunk
                     yield _sse_event("response.output_text.delta", {
                         "type": "response.output_text.delta", "item_id": mid,
@@ -2304,7 +2471,7 @@ async def responses_api(req: ResponsesRequest, response: Response = None, _=Depe
                                  headers=_usage_headers(_SSE_HEADERS))
 
     def run() -> str:
-        return "".join(safe_chat_stream(cookies, prompt, expires, timeout, account_id=acc_id))
+        return "".join(safe_chat_stream(cookies, prompt, expires, timeout, **stream_kw))
 
     try:
         text = await asyncio.to_thread(run)
@@ -2368,6 +2535,7 @@ def admin_status(_=Depends(auth)):
         "stats": store.stats(),
         "generation_queue": QUEUE_POLICY.settings(),
         "tasks": store.list_tasks(20),
+        "task_count": len(store.tasks),
         "media_count": len(os.listdir(CFG.media_dir))
         if os.path.isdir(CFG.media_dir) else 0,
         "browser_running": bool(engine.proc and engine.proc.poll() is None),
@@ -2806,8 +2974,16 @@ def _persist_env(key: str, value: str):
 
 # ------------------------- 管理：任务 / 媒体 -------------------------
 @app.get("/admin/tasks")
-def admin_tasks(limit: int = 50, _=Depends(auth)):
-    return {"tasks": store.list_tasks(limit)}
+def admin_tasks(
+    limit: int = 50,
+    page: int | None = Query(default=None, ge=1),
+    page_size: int = Query(default=20, ge=1, le=200),
+    status: str = "all",
+    _=Depends(auth),
+):
+    if page is not None:
+        return store.list_tasks_page(page=page, page_size=page_size, status=status)
+    return {"tasks": store.list_tasks(limit), "total": len(store.tasks)}
 
 
 @app.delete("/admin/tasks/{tid}")
@@ -2823,25 +2999,51 @@ def clear_tasks(payload: dict = Body(default={}), _=Depends(auth)):
 
 
 @app.get("/admin/media")
-def admin_media(_=Depends(auth)):
+def admin_media(
+    page: int | None = Query(default=None, ge=1),
+    page_size: int = Query(default=15, ge=1, le=200),
+    kind: str = "all",
+    _=Depends(auth),
+):
     d = CFG.media_dir
     items = []
+    all_total = 0
+    kind_norm = (kind or "all").strip().lower()
     if os.path.isdir(d):
+        from urllib.parse import quote
         for name in os.listdir(d):
             p = os.path.join(d, name)
             if not os.path.isfile(p):
                 continue
+            all_total += 1
             ext = os.path.splitext(name)[1].lower()
-            stat = os.stat(p)
             is_video = ext in VIDEO_FORMATS
+            media_kind = "video" if is_video else "image"
+            if kind_norm in ("image", "video") and media_kind != kind_norm:
+                continue
+            stat = os.stat(p)
             item = {"name": name, "url": media_url(name), "bytes": stat.st_size,
-                    "mtime": int(stat.st_mtime), "kind": "video" if is_video else "image"}
+                    "mtime": int(stat.st_mtime), "kind": media_kind}
             if is_video:
-                from urllib.parse import quote
                 item["thumbnail_url"] = f"/v1/media/{quote(name, safe='')}/thumbnail?v={source_version(stat)}"
             items.append(item)
     items.sort(key=lambda x: x["mtime"], reverse=True)
-    return {"media": items, "count": len(items)}
+    if page is not None:
+        total = len(items)
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        cur_page = min(max(1, page), total_pages)
+        start = (cur_page - 1) * page_size
+        paged = items[start:start + page_size]
+        return {
+            "media": paged,
+            "count": len(paged),
+            "total": total,
+            "all_total": all_total,
+            "page": cur_page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+        }
+    return {"media": items, "count": len(items), "total": len(items), "all_total": all_total}
 
 
 @app.post("/admin/media/delete")

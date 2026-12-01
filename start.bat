@@ -58,6 +58,12 @@ copy ".env.example" ".env" >nul
 echo [提示] 已自动创建默认配置文件 .env
 
 :start_srv
+"%VENV_PY%" tools\ensure_port.py
+if errorlevel 1 (
+    echo.
+    pause
+    exit /b 1
+)
 echo [3/3] 正在启动 MUSE2API 服务...
 echo 管理控制台默认地址: http://127.0.0.1:18610/admin
 echo 按 Ctrl+C 可停止服务。

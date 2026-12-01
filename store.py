@@ -300,10 +300,41 @@ class Store:
     def get_task(self, tid: str) -> dict | None:
         return self.tasks.get(tid)
 
+    @staticmethod
+    def _task_matches_status(task: dict, status: str) -> bool:
+        s = (status or "all").strip().lower()
+        if not s or s == "all":
+            return True
+        cur = str(task.get("status") or "").lower()
+        if s == "completed":
+            return cur in ("completed", "succeeded")
+        if s == "processing":
+            return cur in ("processing", "queued")
+        return cur == s
+
     def list_tasks(self, limit: int = 50) -> list[dict]:
         items = sorted(self.tasks.values(),
                        key=lambda t: t.get("created_at") or 0, reverse=True)
         return items[:limit]
+
+    def list_tasks_page(self, page: int = 1, page_size: int = 20, status: str = "all") -> dict:
+        items = sorted(self.tasks.values(),
+                       key=lambda t: t.get("created_at") or 0, reverse=True)
+        all_total = len(items)
+        filtered = [t for t in items if self._task_matches_status(t, status)]
+        total = len(filtered)
+        size = max(1, min(200, int(page_size)))
+        total_pages = max(1, (total + size - 1) // size)
+        cur_page = min(max(1, int(page)), total_pages)
+        start = (cur_page - 1) * size
+        return {
+            "tasks": filtered[start:start + size],
+            "total": total,
+            "all_total": all_total,
+            "page": cur_page,
+            "page_size": size,
+            "total_pages": total_pages,
+        }
 
     def delete_task(self, tid: str) -> bool:
         with _LOCK:

@@ -1210,18 +1210,28 @@ class MuseEngine:
             self.page.send("Input.insertText", {"text": prompt})
             self.page.js(_SETTER_JS % json.dumps(prompt))
 
-        # 等待发送按钮就绪并点击
+        # 等待发送按钮就绪并点击（带附件时留足上传等待窗口，不在禁用态误按 Enter）
+        has_atts = self._attached_count() > 0
+        wait_budget = 45.0 if has_atts else 3.0
         clicked = "no-button"
-        t_deadline = time.time() + 3.0
+        last_btn_state = "no-button"
+        t_deadline = time.time() + wait_budget
         while time.time() < t_deadline:
+            if has_atts and self._attachments_busy():
+                last_btn_state = "uploading"
+                time.sleep(0.25)
+                continue
             res = self._click_send()
+            last_btn_state = res
             if res == "clicked":
                 clicked = "clicked"
                 break
-            time.sleep(0.08)
+            time.sleep(0.2 if has_atts else 0.08)
 
         if clicked != "clicked":
-            # 兜底：Ctrl+Enter 或普通 Enter
+            if has_atts and last_btn_state in ("disabled", "uploading"):
+                raise MuseGenerationError("参考附件仍在上传或未就绪，发送按钮未启用，已停止发送")
+            # 兜底：仅在非附件禁用状态尝试 Ctrl+Enter 或普通 Enter
             for combo in ({"modifiers": 1}, {}):
                 for t in ("keyDown", "char", "keyUp"):
                     params = {"type": t, "key": "Enter", "code": "Enter",
@@ -1240,6 +1250,19 @@ class MuseEngine:
                     pass
         time.sleep(0.3)
         return clicked
+
+    def _attached_count(self) -> int:
+        try:
+            return int(self.page.js(self._ATTACHED_COUNT_JS) or 0)
+        except Exception:  # noqa: BLE001
+            return 0
+
+    def _attachments_busy(self) -> bool:
+        """检测输入框区域是否仍有附件上传/处理指示器。"""
+        try:
+            return bool(self.page.js(self._ATTACH_BUSY_JS))
+        except Exception:  # noqa: BLE001
+            return False
 
     def _composer_unsent(self) -> str:
         """输入框里还留着什么（没发出去的附件 / 文字）；空串 = 输入框是空的。读不到时按空处理（不误判）。"""
@@ -1628,78 +1651,99 @@ class MuseEngine:
 
     def chat_stream(self, cookies: dict, prompt: str, expires: dict | None = None,
                     timeout: int | None = None, account_id: str | None = None,
-                    stop_event=None):
-        """发一条消息，流式 yield 增量文本。"""
+                    stop_event=None, reference_images: list[str] | None = None):
+        """发一条消息（可附带参考图片/视频/音频/文档），流式 yield 增量文本。"""
         timeout = int(timeout or getattr(self.cfg, "chat_timeout", 300))
+        refs = [r for r in (reference_images or []) if r]
         self.ensure_page(cookies, expires, account_id=account_id)
-        self.reset_thread(for_chat=True)
-        base_agent, base_text, _ = self._poll_chat()
-        self._send(prompt)
+        # 带参考附件时强制新开干净会话，避免复用旧对话造成上下文污染或历史视频干扰
+        self.reset_thread(for_chat=not refs)
+        upload = self._attach_images(refs) if refs else None
+        if not refs:
+            self._clear_attachments()
+        try:
+            base_agent, base_text, _ = self._poll_chat()
+            send_res = self._send(prompt)
+            if refs and send_res in ("disabled", "no-button", "error"):
+                raise MuseGenerationError("提示词发送未确认，已停止生成")
 
-        t_sent = time.time()
-        deadline = t_sent + timeout
-        first_token_deadline = min(deadline, t_sent + 40.0)
-        sent, last, stable = "", None, 0
-        got_first = False
+            t_sent = time.time()
+            deadline = t_sent + timeout
+            first_token_deadline = min(deadline, t_sent + (60.0 if refs else 40.0))
+            sent, last, stable = "", None, 0
+            got_first = False
+            resent = False
 
-        # 1. 等待助手生成并开始吐字（高频 60ms 采样，捕获到首批增量文字瞬间 yield 出去）
-        while time.time() < first_token_deadline:
-            if stop_event is not None and stop_event.is_set():
-                return
-            time.sleep(0.06)
-            cnt, cur, has_stop = self._poll_chat()
-            if not cur or (cnt <= base_agent and cur == base_text):
-                if time.time() - t_sent > 14.0:
-                    try:
-                        tail = self.page.js("document.body.innerText.slice(-500)") or ""
-                    except Exception:
-                        tail = ""
-                    if "Still sending" in tail or "Connecting..." in tail:
-                        raise MuseGenerationError("云端 VM 连接超时 (Still sending)")
-                continue
+            # 1. 等待助手生成并开始吐字（高频 60ms 采样，捕获到首批增量文字瞬间 yield 出去）
+            while time.time() < first_token_deadline:
+                if stop_event is not None and stop_event.is_set():
+                    return
+                time.sleep(0.06)
+                cnt, cur, has_stop = self._poll_chat()
+                if not cur or (cnt <= base_agent and cur == base_text):
+                    elapsed_wait = time.time() - t_sent
+                    if elapsed_wait > 8.0 and not has_stop and not resent:
+                        unsent = self._composer_unsent()
+                        if unsent:
+                            resent = True
+                            log.warning("对话发送 %.0f 秒后仍在输入框（%s），补点一次发送", elapsed_wait, unsent)
+                            self._click_send()
+                    if elapsed_wait > 14.0:
+                        try:
+                            tail = self.page.js("document.body.innerText.slice(-500)") or ""
+                        except Exception:
+                            tail = ""
+                        if "Still sending" in tail or "Connecting..." in tail:
+                            raise MuseGenerationError("云端 VM 连接超时 (Still sending)")
+                    continue
 
-            delta = cur[len(sent):] if cur.startswith(sent) else cur
-            if delta:
-                sent = cur
-                yield delta
-                last = cur
-                got_first = True
-                break
-
-        if not got_first:
-            raise MuseGenerationError("等待助手首字响应超时")
-
-        # 2. 持续捕获增量文本
-        while time.time() < deadline:
-            if stop_event is not None and stop_event.is_set():
-                return
-            time.sleep(0.06)
-            cnt, cur, has_stop = self._poll_chat()
-            if not cur:
-                continue
-
-            if cur != last:
                 delta = cur[len(sent):] if cur.startswith(sent) else cur
                 if delta:
                     sent = cur
                     yield delta
-                last, stable = cur, 0
-            else:
-                stable += 1
-                # Stop 按钮消失说明前端生成彻底结束，连续 3 次（约 0.18s）无新文本即正常退出
-                if not has_stop and stable >= 3:
-                    return
-                # Stop 按钮仍在时绝不过早截断（模型思考、代码块或网络抖动），允许等待至 stable >= 80（约 5s）防卡死
-                if has_stop and stable >= 80:
-                    return
+                    last = cur
+                    got_first = True
+                    break
 
-        raise MuseGenerationError("等待助手回复超时")
+            if not got_first:
+                raise MuseGenerationError("等待助手首字响应超时")
+
+            # 2. 持续捕获增量文本
+            while time.time() < deadline:
+                if stop_event is not None and stop_event.is_set():
+                    return
+                time.sleep(0.06)
+                cnt, cur, has_stop = self._poll_chat()
+                if not cur:
+                    continue
+
+                if cur != last:
+                    delta = cur[len(sent):] if cur.startswith(sent) else cur
+                    if delta:
+                        sent = cur
+                        yield delta
+                    last, stable = cur, 0
+                else:
+                    stable += 1
+                    # Stop 按钮消失说明前端生成彻底结束，连续 3 次（约 0.18s）无新文本即正常退出
+                    if not has_stop and stable >= 3:
+                        return
+                    # Stop 按钮仍在时绝不过早截断（模型思考、代码块或网络抖动），允许等待至 stable >= 80（约 5s）防卡死
+                    if has_stop and stable >= 80:
+                        return
+
+            raise MuseGenerationError("等待助手回复超时")
+        finally:
+            if upload:
+                shutil.rmtree(upload["dir"], ignore_errors=True)
 
     def chat(self, cookies: dict, prompt: str, expires: dict | None = None,
-             timeout: int | None = None, account_id: str | None = None) -> str:
+             timeout: int | None = None, account_id: str | None = None,
+             reference_images: list[str] | None = None) -> str:
         """发一条消息，返回完整回复文本（非流式）。"""
         out = ""
-        for chunk in self.chat_stream(cookies, prompt, expires, timeout, account_id=account_id):
+        for chunk in self.chat_stream(cookies, prompt, expires, timeout, account_id=account_id,
+                                      reference_images=reference_images):
             out += chunk
         return out
 
@@ -1963,6 +2007,18 @@ class MuseEngine:
             if (n) return n;
         }
         return 0;
+    })()"""
+
+    _ATTACH_BUSY_JS = "(function(){" + _COMPOSER_ROOTS_JS + """
+        var bubble = '[class*=chat-user-bubble], [class*="group/msg"], [class*=hatch-chat-groupable-bubble]';
+        var roots = __composerRoots();
+        for (var r of roots) {
+            var busy = Array.from(r.querySelectorAll('[role="progressbar"], [aria-busy="true"]')).filter(function(el){
+                return !el.closest(bubble);
+            });
+            if (busy.length) return true;
+        }
+        return false;
     })()"""
 
     def _set_input_files(self, paths: list[str]):

@@ -3,9 +3,9 @@
 将 **[muse.ai](https://muse.ai/)** 网页端的多模态能力封装为 **OpenAI 兼容的本地 RESTful API**，针对 **Windows 本地直接运行**改造，无需 Docker、无需云服务器。
 
 基于本地已安装的 Chrome / Microsoft Edge 与无头 CDP 协议，原生支持：
-- 💬 **文本 / 代码对话**：`/v1/chat/completions` 与 `/v1/responses`（支持 SSE 流式输出）
-- 🎨 **文生图 / 图生图编辑**：`/v1/images/generations`、`/v1/images/edits`、`/v1/images/tasks`
-- 🎬 **文生视频 / 图生视频**：`/v1/videos` 异步任务生成与进度轮询
+- 💬 **多模态对话**：`/v1/chat/completions` 与 `/v1/responses`（`muse-spark`，支持 SSE 流式输出及图片/视频/音频/文档输入）
+- 🎨 **文生图 / 图生图编辑**：`/v1/images/generations`、`/v1/images/edits`、`/v1/images/tasks`（`muse-image`，支持多参考素材）
+- 🎬 **文生视频 / 图生视频**：`/v1/videos` 异步任务生成与进度轮询（`muse-video`，支持首帧及多图/音视频参考）
 - 📦 **账号池与文档批量导入**：支持单条 Cookie 粘贴添加，以及 `.txt` / `.json` / `.csv` / `cookies.txt` 文档批量导入
 - 🌐 **账号独立代理与保活**：支持每账号独立 HTTP / SOCKS5 代理、定时会话检测与 VM 唤醒
 
