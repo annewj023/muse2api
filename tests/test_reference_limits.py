@@ -158,22 +158,16 @@ try:
 finally:
     app._queue_image = original_queue
 
-oversized = FakeUpload(b"x" * (app.MAX_REFERENCE_IMAGE_BYTES + 1))
+oversized = FakeUpload(b"x" * (app.IMAGE_2_MAX_FILE_BYTES + 1))
 oversized_request = FakeMultipartRequest(FakeForm(
     [oversized], prompt="x", **{"async": True}))
-asyncio.run(expect_endpoint_400(oversized_request, f"{app.MAX_REFERENCE_IMAGE_BYTES // (1024 * 1024)} MiB"))
-assert oversized.read_limit == app.MAX_REFERENCE_IMAGE_BYTES + 1
+asyncio.run(expect_endpoint_400(oversized_request, "50,000,000"))
+assert oversized.read_limit == app.IMAGE_2_MAX_FILE_BYTES + 1
 assert oversized_request.form_options == {
     "max_files": app.MAX_REFERENCE_IMAGES, "max_fields": 20}
-
-chunk = b"x" * (app.MAX_REFERENCE_TOTAL_BYTES // 3 + 1)
-total_request = FakeMultipartRequest(FakeForm(
-    [FakeUpload(chunk), FakeUpload(chunk), FakeUpload(chunk)],
-    prompt="x", **{"async": True}))
-asyncio.run(expect_endpoint_400(total_request, f"{app.MAX_REFERENCE_TOTAL_BYTES // (1024 * 1024)} MiB"))
 
 count_request = FakeMultipartRequest(FakeForm(
     ["x"] * (app.MAX_REFERENCE_IMAGES + 1), prompt="x"))
 asyncio.run(expect_endpoint_400(count_request, f"最多 {app.MAX_REFERENCE_IMAGES} 个"))
 
-print("PASS: endpoint JSON conflicts plus multipart count, per-file and total byte limits")
+print("PASS: endpoint JSON conflicts plus multipart count and 50,000,000-byte limits")

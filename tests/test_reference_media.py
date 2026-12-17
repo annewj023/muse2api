@@ -84,33 +84,22 @@ with tempfile.TemporaryDirectory() as home:
     expect_error(lambda: app._video_references(app.VideoRequest(prompt="x", videos=[{}])),
                  app.HTTPException, "videos[0]")
     expect_error(lambda: app._video_references(app.VideoRequest(
-        prompt="x", images=["a"] * 6, videos=["b"] * 5)), app.HTTPException, "最多 10 个")
+        prompt="x", images=["a"] * 26, videos=["b"] * 5)), app.HTTPException, "最多 30 个")
 
     prepared = app._prepare_reference_images([
         data_url("image/png", b"png"), data_url("video/mp4", mp4(4)), data_url("audio/wav", WAV)])
     kinds = app._reference_kinds(prepared)
     assert kinds == ["image", "video", "audio"]
-    prompt = app.build_video_prompt(req, kinds)
-    assert "1 张图片、1 段视频、1 段音频" in prompt and "第一张" not in prompt
-    assert "附件对照：[图1] 是第 1 个附件（图片），[视频1] 是第 2 个附件（视频），[音频1] 是第 3 个附件（音频）" in prompt
-    tokens = app.build_video_prompt(app.VideoRequest(prompt="[图2] 走进 [图1]", images=["a", "b"]), ["image", "image"])
-    assert "[图2] 是第 2 个附件（图片）" in tokens and "未说明时以第一张" in tokens
+    prompt = app.build_video_prompt(app.VideoRequest(
+        prompt="参考图@图片1 生成一段时尚VLOG视频，OOTD风格", aspect_ratio="9：16", duration="20s", images=["a"]), ["image"])
+    assert prompt == "参考图@图片1 生成一段时尚VLOG视频，OOTD风格\n参数：比例 9:16（720x1280），时长 20 秒，分辨率 720p", prompt
     plain = app.build_video_prompt(app.VideoRequest(prompt="x", images=["a", "b"]), ["image", "image"])
-    assert "附件对照" not in plain and "以第一张作为主要起始画面" in plain
-    two_videos = app.build_video_prompt(app.VideoRequest(prompt="x", videos=["a", "b"]), ["video", "video"])
-    assert "[视频2] 是第 2 个附件（视频）" in two_videos
-    assert "图生视频" not in app.build_video_prompt(app.VideoRequest(prompt="x", videos=["v"], size="16:9"), ["video"])
-    assert "图生视频" in app.build_video_prompt(app.VideoRequest(prompt="x", image="i", size="16:9"))
-    video_only = app.build_video_prompt(app.VideoRequest(prompt="x", videos=["v"]), ["video"])
-    assert "1 段视频" in video_only and "第一张图片" not in video_only
-    image_prompt = app.build_image_prompt(app.ImageRequest(prompt="x", videos=["v"]), ["video"])
-    assert "1 段视频" in image_prompt and "纯净画面" not in image_prompt
-    assert "[视频1] 是第 1 个附件（视频）" in image_prompt
-    image_tokens = app.build_image_prompt(app.ImageRequest(prompt="[图1] 穿上 [图2] 的衣服", images=["a", "b"]), ["image", "image"])
-    assert "附件对照：[图1] 是第 1 个附件（图片），[图2] 是第 2 个附件（图片）" in image_tokens
-    legacy = app.build_video_prompt(app.VideoRequest(prompt="x", image="i"))
-    assert "第一帧参考图" in legacy
-    print("PASS: ordered media fields, count limit and media-aware prompts")
+    assert plain.startswith("x\n参数：") and "第一帧" not in plain and "图生视频" not in plain and "严禁" not in plain
+    expect_error(lambda: app.build_image_prompt(app.ImageRequest(prompt="x", videos=["v"]), ["video"]),
+                 app.HTTPException, "仅支持图片参考")
+    image_clean = app.build_image_prompt(app.ImageRequest(prompt="pure prompt", images=["a", "b"]), ["image", "image"])
+    assert image_clean == "pure prompt", image_clean
+    print("PASS: ordered media fields, count limit and clean parameter-only prompts")
 
     class FakeForm(dict):
         def __init__(self, files, **values):
@@ -141,24 +130,22 @@ with tempfile.TemporaryDirectory() as home:
     try:
         app._queue_image = lambda req, prompt, refs, *a, **k: captured.update(
             refs=refs, prompt=prompt) or {"ok": True}
-        form = FakeForm({"image": [FakeUpload(b"\x89PNG\r\n\x1a\nfixture", "image/png")],
-                         "video": [FakeUpload(mp4(6), "application/octet-stream")],
-                         "audio": [FakeUpload(MP3, "audio/mpeg")]},
+        form = FakeForm({"image": [FakeUpload(b"\x89PNG\r\n\x1a\nfixture", "image/png"),
+                                   FakeUpload(b"RIFF\x10\x00\x00\x00WEBP", "image/webp")]},
                         prompt="x", **{"async": True})
         assert asyncio.run(app.images_edits(FakeMultipart(form), None)) == {"ok": True}
-        assert app._reference_kinds(captured["refs"]) == ["image", "video", "audio"]
-        assert "1 段视频" in captured["prompt"]
+        assert app._reference_kinds(captured["refs"]) == ["image", "image"]
 
-        bad = FakeForm({"audio": [FakeUpload(b"x", "text/html")]}, prompt="x", **{"async": True})
+        bad = FakeForm({"video": [FakeUpload(mp4(6), "video/mp4")]}, prompt="x", **{"async": True})
         try:
             asyncio.run(app.images_edits(FakeMultipart(bad), None))
         except app.HTTPException as exc:
-            assert exc.status_code == 400 and "audio[0]" in exc.detail
+            assert exc.status_code == 400 and "仅支持图片参考" in exc.detail
         else:
-            raise AssertionError("unsupported multipart type was accepted")
+            raise AssertionError("unsupported multipart media type was accepted")
     finally:
         app._queue_image = original_queue
-    print("PASS: multipart image/video/audio fields")
+    print("PASS: multipart image refs & non-image rejection")
 
 
     # 页面把刚上传的素材渲染成"结果"时，按哈希忽略并继续等待真正的成品

@@ -108,4 +108,27 @@ else:
 
 # No observed submission lifecycle must not trigger the early no-thread error.
 assert wait_case([{"stop": False, "tail": "", "path": "/thread/new"}], timeout=20) is None
-print("PASS: explicit refusal propagated; idle no-thread stopped; normal wait preserved")
+
+# Async acknowledgement ("正在按参考图生成…生成好我直接发你。") with Stop=False must wait for video instead of failing as text refusal.
+ack_txt = "正在按参考图生成：海边石墙 OOTD 时尚 VLOG，严格 9:16（720×1280）、8 秒、720p，手机手持感、无对白、无文字水印。生成好我直接发你。"
+assert engine_module.MuseEngine._media_status_pending(ack_txt) is True
+assert engine_module.MuseEngine._media_status_pending("抱歉，这次没能生成出来，视频服务过载（503）") is False
+
+clock2 = FakeClock()
+poll_idx = {"n": 0}
+def fake_atts():
+    if poll_idx["n"] >= 25:
+        return [{"tid": "hatch-chat-attachment-presentation-video", "videoBtn": True, "hasVideo": False, "src": "blob:poster", "vSrc": "", "w": 720, "h": 1280}]
+    return []
+def fake_js_ack(_):
+    poll_idx["n"] += 1
+    return json.dumps({"cnt": 1, "txt": ack_txt, "stop": False, "tail": ack_txt, "path": "/thread/abc"})
+e2 = engine_module.MuseEngine(SimpleNamespace(profile_dir=tempfile.gettempdir()))
+e2.page = SimpleNamespace(js=fake_js_ack)
+e2.attachments = fake_atts
+e2._scroll_bottom = lambda: None
+with patch.object(engine_module, "time", clock2):
+    got = e2._wait_attachment("", 120, "video", base_agent_cnt=0, base_att_cnt=0)
+assert got and got["videoBtn"] is True and poll_idx["n"] >= 25
+
+print("PASS: explicit refusal propagated; idle no-thread stopped; normal wait preserved; async ack text waited cleanly")

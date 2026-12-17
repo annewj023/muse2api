@@ -663,7 +663,7 @@
       </button>
     </nav>
     <div class="sb-foot">
-      <span class="ver-pill mono" id="localVerPill">v1.6.12</span>
+      <span class="ver-pill mono" id="localVerPill">v1.7.0</span>
       <button class="icon-btn sb-collapse-btn" id="sbCollapseBtn" onclick="toggleSidebarCollapse()" title="折叠/展开侧边栏"></button>
     </div>
   </aside>
@@ -874,9 +874,21 @@
               <input type="text" id="imgPrompt" value="一只戴宇航头盔的柴犬，赛博朋克风格，霓虹灯背景">
             </div>
             <div class="row">
-              <div style="max-width:160px">
+              <div style="max-width:155px">
+                <label>模型</label>
+                <select id="imgModel"><option value="muse-image-2.0" selected>muse-image-2.0</option><option value="muse-image">muse-image</option></select>
+              </div>
+              <div style="max-width:96px">
+                <label>数量 (1–4)</label>
+                <input type="number" id="imgN" value="1" min="1" max="4">
+              </div>
+              <div style="max-width:130px">
                 <label>画幅比例</label>
-                <select id="imgSize"><option>1:1</option><option>16:9</option><option>9:16</option><option>4:3</option><option>3:4</option></select>
+                <select id="imgSize"><option value="auto">auto</option><option>1:1</option><option>16:9</option><option>9:16</option><option>4:3</option><option>3:4</option></select>
+              </div>
+              <div style="max-width:110px">
+                <label>格式</label>
+                <select id="imgFmt"><option value="webp" selected>webp</option><option value="png">png</option><option value="jpeg">jpeg</option></select>
               </div>
               <div>
                 <button id="imgBtn" onclick="runImage()"><span class="btn-ic" data-icon="play"></span><span>开始生成图片</span></button>
@@ -897,13 +909,17 @@
               <input type="text" id="vidPrompt" value="一只橙色小猫在草地上慢慢走动，阳光明媚">
             </div>
             <div class="row">
-              <div style="max-width:120px">
-                <label>时长(秒)</label>
-                <input type="number" id="vidDur" value="5" min="1" max="30">
+              <div style="max-width:155px">
+                <label>模型</label>
+                <select id="vidModel"><option value="muse-video-2.0" selected>muse-video-2.0</option><option value="muse-video">muse-video</option></select>
               </div>
-              <div style="max-width:140px">
+              <div style="max-width:110px">
+                <label>时长(秒)</label>
+                <input type="number" id="vidDur" value="6" min="4" max="30">
+              </div>
+              <div style="max-width:130px">
                 <label>画幅比例</label>
-                <select id="vidSize"><option>16:9</option><option>9:16</option><option>1:1</option></select>
+                <select id="vidSize"><option>16:9</option><option>9:16</option><option>4:3</option><option>3:4</option><option>1:1</option><option>21:9</option></select>
               </div>
               <div>
                 <button id="vidBtn" onclick="runVideo()"><span class="btn-ic" data-icon="play"></span><span>开始生成视频</span></button>
@@ -932,8 +948,8 @@
               <thead><tr><th>模型 ID</th><th>输入能力</th><th>输出与接口</th><th>限制说明</th></tr></thead>
               <tbody>
                 <tr><td class="mono">muse-spark</td><td>文本 + 图片 / 视频 / 音频 / 文档（OpenAI <code>content</code> 块或 <code>images</code>/<code>videos</code>/<code>audios</code>/<code>files</code>）</td><td class="mono">文本（SSE 流式/同步）<br>POST /v1/chat/completions<br>POST /v1/responses</td><td>单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s；不支持 <code>tool_calls</code></td></tr>
-                <tr><td class="mono">muse-image</td><td>文本 + 图片 / 视频 / 音频 / 文档（JSON 数组或 multipart 上传）</td><td class="mono">图片（url / b64_json）<br>POST /v1/images/generations<br>POST /v1/images/edits<br>POST /v1/images/tasks</td><td>单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s；异步图片队列上限 8</td></tr>
-                <tr><td class="mono">muse-video</td><td>文本 + 图片 / 视频 / 音频 / 文档（首帧图或多参考素材）</td><td class="mono">视频（仅异步轮询）<br>POST /v1/videos → GET /v1/videos/{id}</td><td>单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s</td></tr>
+                <tr><td class="mono">muse-image / muse-image-2.0</td><td>文本 + 参考图片（JPEG / PNG / GIF / WebP / ICO，最多 10 张；<code>muse-image</code> 与 <code>dall-e-3</code> 等别名已自动对齐 2.0）</td><td class="mono">1–4 张图片（WebP 默认 / PNG / JPEG）<br>POST /v1/images/generations<br>POST /v1/images/edits<br>POST /v1/images/tasks</td><td>单张参考图 ≤ 50,000,000 字节（~47.7 MiB）；比例 1:4–4:1；精确像素总计 262,144–4,608,000（向上取整 16 倍数）；一轮生成多张全部在 <code>data[]</code> 返回</td></tr>
+                <tr><td class="mono">muse-video / muse-video-2.0</td><td>文本 + 最多 20 张图片 / 5 段视频 / 5 段音频（<code>muse-video</code> 与 <code>sora</code>/<code>veo</code> 等别名已自动对齐 2.0）</td><td class="mono">1 段 720p 视频（异步轮询）<br>POST /v1/videos → GET /v1/videos/{id}</td><td>时长 4–30 整数秒；仅 720p；支持 16:9 / 9:16 / 4:3 / 3:4 / 1:1 / 21:9（参考视频单段 ≤ 120s）</td></tr>
               </tbody>
             </table>
           </div>
@@ -1128,9 +1144,23 @@ print(s)</pre>
       <h4><span class="btn-ic" data-icon="sliders"></span><span>排队与生成时限</span></h4>
       <form id="generationQueueForm" onsubmit="event.preventDefault();saveGenerationQueue()">
         <label for="generationQueueTimeout">独立排队时限（秒，0 为不限）</label>
-        <div class="copyline">
+        <div class="copyline" style="margin-bottom:10px">
           <input id="generationQueueTimeout" type="number" min="0" max="86400" required value="3600">
           <button id="generationQueueSave" type="submit">保存</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+          <div>
+            <label for="cfgVideoTimeout" style="font-size:12px">视频超时(秒)</label>
+            <input id="cfgVideoTimeout" type="number" min="1" max="86400" required value="600">
+          </div>
+          <div>
+            <label for="cfgImageTimeout" style="font-size:12px">图片超时(秒)</label>
+            <input id="cfgImageTimeout" type="number" min="1" max="86400" required value="240">
+          </div>
+          <div>
+            <label for="cfgChatTimeout" style="font-size:12px">对话超时(秒)</label>
+            <input id="cfgChatTimeout" type="number" min="1" max="86400" required value="300">
+          </div>
         </div>
         <p class="hint" id="generationQueueSummary" style="margin-top:8px"></p>
       </form>
@@ -1573,6 +1603,9 @@ const I18N_EN = {
   "删除选中 (": "Delete Selected (",
   "生图接口调试": "Image Playground",
   "生视频接口调试": "Video Playground",
+  "模型": "Model",
+  "数量 (1–4)": "Count (1–4)",
+  "格式": "Format",
   "画幅比例": "Aspect Ratio",
   "时长(秒)": "Duration (s)",
   "开始生成图片": "Generate Image",
@@ -1584,11 +1617,17 @@ const I18N_EN = {
   "输出与接口": "Output & Endpoints",
   "限制说明": "Limits",
   "文本 + 图片 / 视频 / 音频 / 文档（OpenAI <code>content</code> 块或 <code>images</code>/<code>videos</code>/<code>audios</code>/<code>files</code>）": "Text + image/video/audio/document (OpenAI content blocks or images/videos/audios/files)",
-  "文本 + 图片 / 视频 / 音频 / 文档（JSON 数组或 multipart 上传）": "Text + image/video/audio/document (JSON arrays or multipart upload)",
-  "文本 + 图片 / 视频 / 音频 / 文档（首帧图或多参考素材）": "Text + image/video/audio/document (start frame or multi-ref)",
+  "视频超时(秒)": "Video (s)",
+  "图片超时(秒)": "Image (s)",
+  "对话超时(秒)": "Chat (s)",
+  "排队与超时设置已保存并立即生效": "Queue and timeout settings saved and applied",
+  "文本 + 参考图片（JPEG / PNG / GIF / WebP / ICO，最多 10 张；<code>muse-image</code> 与 <code>dall-e-3</code> 等别名已自动对齐 2.0）": "Text + reference images (JPEG/PNG/GIF/WebP/ICO, max 10; muse-image and aliases map to 2.0)",
+  "1–4 张图片（WebP 默认 / PNG / JPEG）<br>POST /v1/images/generations<br>POST /v1/images/edits<br>POST /v1/images/tasks": "1–4 images (WebP default / PNG / JPEG)<br>POST /v1/images/generations<br>POST /v1/images/edits<br>POST /v1/images/tasks",
+  "单张参考图 ≤ 50,000,000 字节（~47.7 MiB）；比例 1:4–4:1；精确像素总计 262,144–4,608,000（向上取整 16 倍数）；一轮生成多张全部在 <code>data[]</code> 返回": "Ref <= 50,000,000 bytes each (~47.7 MiB); ratio 1:4–4:1; exact pixels 262,144–4,608,000 (16px aligned); returns all generated images in data[]",
+  "文本 + 最多 20 张图片 / 5 段视频 / 5 段音频（<code>muse-video</code> 与 <code>sora</code>/<code>veo</code> 等别名已自动对齐 2.0）": "Text + max 20 images / 5 videos / 5 audios (muse-video and sora/veo aliases map to 2.0)",
+  "1 段 720p 视频（异步轮询）<br>POST /v1/videos → GET /v1/videos/{id}": "1x 720p video (async poll)<br>POST /v1/videos -> GET /v1/videos/{id}",
+  "时长 4–30 整数秒；仅 720p；支持 16:9 / 9:16 / 4:3 / 3:4 / 1:1 / 21:9（参考视频单段 ≤ 120s）": "4–30 int seconds; 720p only; 16:9, 9:16, 4:3, 3:4, 1:1, 21:9 (ref video <= 120s)",
   "单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s；不支持 <code>tool_calls</code>": "Max 10 files, 40 MiB each, 100 MiB total, video <= 120s; no tool_calls",
-  "单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s；异步图片队列上限 8": "Max 10 files, 40 MiB each, 100 MiB total, video <= 120s; 8 queued image tasks max",
-  "单次 ≤ 10 个文件、单个 ≤ 40 MiB、总计 ≤ 100 MiB、视频 ≤ 120s": "Max 10 files, 40 MiB each, 100 MiB total, video <= 120s",
   "2. Windows PowerShell / curl 调用示例": "2. PowerShell / curl Examples",
   "3. Python（OpenAI SDK + 视频异步轮询）": "3. Python (OpenAI SDK + Video Polling)",
   "4. 管理接口汇总": "4. Admin API Endpoints",
@@ -1613,6 +1652,8 @@ const I18N_EN = {
   "暂无任务记录": "No task records yet",
   "还没有生成任何媒体文件": "No media files yet",
   "查看结果": "View",
+  "查看全部": "View All",
+  "详情 ↗": "Details ↗",
   "打开": "Open",
   "下载": "Download",
   "删除": "Delete",
@@ -1674,6 +1715,7 @@ const I18N_EN = {
   "任务详情": "Task Inspector",
   "任务 ID": "Task ID",
   "执行账号 / 耗时": "Account / Elapsed",
+  "上游会话": "Upstream Thread",
   "完整提示词": "Full Prompt",
   "复制 Prompt": "Copy Prompt",
   "结果 / 报错详情": "Output / Error Details",
@@ -2747,9 +2789,18 @@ function renderTasks() {
     const cls = taskBadgeClass(tk.status);
     const accLabel = accounts.find(a => a.id === tk.account)?.label;
     const accText = accLabel ? `${accLabel} (${tk.account.slice(0, 8)})` : (tk.account || '—');
+    const items = (tk.result?.items && tk.result.items.length)
+      ? tk.result.items
+      : (tk.result && tk.result.url ? [tk.result] : []);
     let out = '—';
-    if (tk.result && tk.result.url) {
-      out = `<a href="${esc(tk.result.url)}" target="_blank">${t('查看结果')}</a> <span class="mono tabular" style="font-size:12px;color:var(--text-muted)">${fmtBytes(tk.result.bytes)}</span>`;
+    if (items.length > 1) {
+      const totalBytes = items.reduce((s, it) => s + (Number(it.bytes ?? it.size) || 0), 0);
+      out = `<a href="${esc(items[0].url)}" target="_blank">${t('查看全部')} (${items.length})</a>
+        <span class="mono tabular" style="font-size:12px;color:var(--text-muted)">${fmtBytes(totalBytes)}</span>
+        <button type="button" class="inline-inspect" onclick="openTaskDetail('${esc(tk.id)}')">${t('详情 ↗')}</button>`;
+    } else if (items.length === 1 && items[0].url) {
+      const sz = items[0].bytes ?? items[0].size;
+      out = `<a href="${esc(items[0].url)}" target="_blank">${t('查看结果')}</a> <span class="mono tabular" style="font-size:12px;color:var(--text-muted)">${fmtBytes(sz)}</span>`;
     } else if (tk.error) {
       out = `<div class="clamp-2 task-err-text" title="${esc(tk.error)}">${esc(tk.error)}</div>
         <button type="button" class="inline-inspect err" onclick="openTaskDetail('${esc(tk.id)}')">${t('报错详情 ↗')}</button>`;
@@ -2783,19 +2834,30 @@ function openTaskDetail(id) {
   $('tdStatusBadge').innerHTML = `<span class="badge ${taskBadgeClass(tk.status)}"><span class="badge-dot"></span>${esc(tk.status)}</span>`;
   const accLabel = accounts.find(a => a.id === tk.account)?.label;
   const accText = accLabel ? `${accLabel} (${tk.account.slice(0, 8)})` : (tk.account || '—');
-  $('tdMeta').innerHTML = `${esc(accText)} · #${tk.attempt || 1}<div style="font-size:12px;color:var(--text-muted);margin-top:3px">${taskDuration(tk).replace(/<br>/g, ' · ')}</div>`;
+  const threadHtml = (tk.thread_url && /^https?:\/\//i.test(tk.thread_url))
+    ? `<div style="margin-top:4px;font-size:12px"><span style="color:var(--text-muted)">${t('上游会话')}:</span> <a href="${esc(tk.thread_url)}" target="_blank" rel="noopener noreferrer" style="overflow-wrap:anywhere">${esc(tk.thread_url)}</a></div>`
+    : '';
+  $('tdMeta').innerHTML = `${esc(accText)} · #${tk.attempt || 1}<div style="font-size:12px;color:var(--text-muted);margin-top:3px">${taskDuration(tk).replace(/<br>/g, ' · ')}</div>${threadHtml}`;
   const promptText = tk.prompt || '—';
   $('tdPrompt').textContent = promptText;
   $('tdPromptLen').textContent = tk.prompt ? t(`${tk.prompt.length} 字符`) : '';
   const wrap = $('tdOutputWrap');
   const copyBtn = $('tdCopyOutBtn');
-  if (tk.result && tk.result.url) {
+  const items = (tk.result?.items && tk.result.items.length)
+    ? tk.result.items
+    : (tk.result && tk.result.url ? [tk.result] : []);
+  if (items.length) {
     $('tdOutLabel').textContent = t('结果 / 报错详情');
     copyBtn.style.display = 'inline-flex';
-    wrap.innerHTML = `<div class="codebox" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-      <a href="${esc(tk.result.url)}" target="_blank" style="overflow-wrap:anywhere">${esc(tk.result.url)}</a>
-      <span class="mono tabular" style="color:var(--text-muted)">${fmtBytes(tk.result.bytes)}</span>
-    </div>`;
+    wrap.innerHTML = items.map((it, idx) => {
+      const dim = (it.w && it.h) ? `${it.w}×${it.h} · ` : '';
+      const sz = fmtBytes(it.bytes ?? it.size);
+      const prefix = items.length > 1 ? `<span class="mono" style="color:var(--text-muted)">#${idx + 1}</span> ` : '';
+      return `<div class="codebox" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:${idx ? '8px' : '0'}">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1">${prefix}<a href="${esc(it.url)}" target="_blank" style="overflow-wrap:anywhere">${esc(it.url)}</a></div>
+        <span class="mono tabular" style="color:var(--text-muted)">${dim}${sz}</span>
+      </div>`;
+    }).join('');
   } else if (tk.error) {
     $('tdOutLabel').textContent = t('结果 / 报错详情');
     copyBtn.style.display = 'inline-flex';
@@ -2812,7 +2874,14 @@ function copyTaskField(field) {
   if (!_currentTaskDetail) return;
   if (field === 'id') return copyText(_currentTaskDetail.id);
   if (field === 'prompt') return copyText(_currentTaskDetail.prompt || '');
-  if (field === 'output') return copyText(_currentTaskDetail.error || _currentTaskDetail.result?.url || '');
+  if (field === 'output') {
+    if (_currentTaskDetail.error) return copyText(_currentTaskDetail.error);
+    const items = _currentTaskDetail.result?.items;
+    if (Array.isArray(items) && items.length) {
+      return copyText(items.map(it => it.url).filter(Boolean).join('\n'));
+    }
+    return copyText(_currentTaskDetail.result?.url || '');
+  }
 }
 
 async function loadTasks() {
@@ -3051,7 +3120,14 @@ async function runImage() {
   box.innerHTML = `${ICONS.loader}<span>${t('正在提交图片任务…')}</span>`;
   const t0 = Date.now();
   try {
-    let r = await api('/v1/images/tasks', {method:'POST', body: JSON.stringify({prompt, size: $('imgSize').value, timeout: 600})});
+    const body = {
+      model: $('imgModel').value,
+      prompt,
+      n: parseInt($('imgN').value, 10) || 1,
+      size: $('imgSize').value,
+      output_format: $('imgFmt').value,
+    };
+    let r = await api('/v1/images/tasks', {method:'POST', body: JSON.stringify(body)});
     const taskId = r.id;
     const deadline = Date.now() + 15 * 60 * 1000;
     let failures = 0;
@@ -3063,12 +3139,14 @@ async function runImage() {
       try { r = await api('/v1/images/tasks/' + encodeURIComponent(taskId)); failures = 0; }
       catch (_) { if (++failures >= 6) throw new Error('状态查询失败'); }
     }
-    const it = r.data[0];
+    const items = Array.isArray(r.data) ? r.data : [];
+    const totalBytes = items.reduce((s, it) => s + (Number(it.bytes) || 0), 0);
+    const imgsHtml = items.map(it => `<img src="${esc(it.url)}" alt="">`).join('');
     box.innerHTML = `<b style="color:var(--ok)">${t('✓ 生成成功')}</b>
-      <span class="mono" style="color:var(--text-muted);margin-left:8px">${((Date.now()-t0)/1000).toFixed(1)}s · ${fmtBytes(it.bytes)}</span>
-      <img src="${esc(it.url)}" alt="">
+      <span class="mono" style="color:var(--text-muted);margin-left:8px">${items.length} 张 · ${((Date.now()-t0)/1000).toFixed(1)}s · ${fmtBytes(totalBytes)}</span>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:8px">${imgsHtml}</div>
       <pre class="out">${esc(JSON.stringify(r, null, 2))}</pre>`;
-    loadMedia();
+    loadMedia(); loadTasks();
   } catch (e) {
     box.innerHTML = `<b style="color:var(--bad)">${t('✗ 生成失败')}</b><pre class="out">${esc(e.message)}</pre>`;
   } finally {
@@ -3085,7 +3163,7 @@ async function runVideo() {
   box.innerHTML = `${ICONS.loader}<span>${t('正在创建视频任务…')}</span>`;
   const t0 = Date.now();
   try {
-    const tk = await api('/v1/videos', {method:'POST', body: JSON.stringify({prompt, duration: parseInt($('vidDur').value) || 5, size: $('vidSize').value})});
+    const tk = await api('/v1/videos', {method:'POST', body: JSON.stringify({model: $('vidModel').value, prompt, duration: parseInt($('vidDur').value, 10) || 6, aspect_ratio: $('vidSize').value, resolution: '720p'})});
     const tick = async () => {
       const s = await api('/v1/videos/' + tk.id);
       const el = ((Date.now()-t0)/1000).toFixed(0);
@@ -3117,21 +3195,36 @@ async function runVideo() {
 let generationQueueLoaded = false;
 function renderGenerationQueue(settings, config) {
   if (!settings) return;
-  if (!generationQueueLoaded) { $('generationQueueTimeout').value = settings.queue_timeout; generationQueueLoaded = true; }
+  if (!generationQueueLoaded) {
+    $('generationQueueTimeout').value = settings.queue_timeout;
+    if (config) {
+      if ($('cfgVideoTimeout') && config.video_timeout != null) $('cfgVideoTimeout').value = config.video_timeout;
+      if ($('cfgImageTimeout') && config.image_timeout != null) $('cfgImageTimeout').value = config.image_timeout;
+      if ($('cfgChatTimeout') && config.chat_timeout != null) $('cfgChatTimeout').value = config.chat_timeout;
+    }
+    generationQueueLoaded = true;
+  }
   if (config) {
+    const chatPart = config.chat_timeout != null ? (LANG === 'en' ? ` · chat ${config.chat_timeout}s` : ` · 对话 ${config.chat_timeout} 秒`) : '';
     $('generationQueueSummary').textContent = LANG === 'en'
-      ? `Execution budget: video ${config.video_timeout}s · image ${config.image_timeout}s`
-      : `当前生效生成时限：视频 ${config.video_timeout} 秒 · 图片 ${config.image_timeout} 秒`;
+      ? `Active limits: video ${config.video_timeout}s · image ${config.image_timeout}s${chatPart} (saving updates memory & .env immediately; per-request timeout overrides)`
+      : `当前生效生成时限：视频 ${config.video_timeout} 秒 · 图片 ${config.image_timeout} 秒${chatPart}（保存后立即热生效并写入 .env；请求体显式传 timeout 优先）`;
   }
 }
 async function saveGenerationQueue() {
   if (!$('generationQueueForm').reportValidity()) return;
   const button = $('generationQueueSave'); button.disabled = true;
   try {
-    await api('/admin/generation-queue', {method:'PUT', body: JSON.stringify({queue_timeout: Number($('generationQueueTimeout').value)})});
+    const payload = {
+      queue_timeout: Number($('generationQueueTimeout').value),
+      video_timeout: Number($('cfgVideoTimeout')?.value),
+      image_timeout: Number($('cfgImageTimeout')?.value),
+      chat_timeout: Number($('cfgChatTimeout')?.value),
+    };
+    await api('/admin/timeouts', {method:'PUT', body: JSON.stringify(payload)});
     generationQueueLoaded = false;
     await loadStatus();
-    toast('排队设置已保存', 'ok');
+    toast('排队与超时设置已保存并立即生效', 'ok');
   } catch (e) { toast(e.message, 'bad'); }
   finally { button.disabled = false; }
 }

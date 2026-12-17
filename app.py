@@ -38,6 +38,7 @@ import io
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import queue
@@ -121,7 +122,7 @@ if not log.handlers:
     log.addHandler(_h)
 
 CFG.ensure_dirs()
-app = FastAPI(title="muse2api", version="1.6.12")
+app = FastAPI(title="muse2api", version="1.7.0")
 
 # 这里直接放行所有来源：本服务用 Bearer Key 鉴权、不依赖 Cookie，
 # 放行来源不会带来越权风险；反之如果把来源限死，浏览器端的本地 Web 客户端
@@ -324,11 +325,15 @@ async def _validation_exc(request: Request, exc: RequestValidationError):
 
 MODELS = [
     {"id": "muse-spark", "object": "model", "owned_by": "muse",
-     "description": "Muse Spark —— 文本 / 代码对话（网页免费额度，支持流式）"},
+     "description": "Muse Spark —— 文本 / 代码对话（网页免费额度，支持流式与多模态理解）"},
+    {"id": "muse-image-2.0", "object": "model", "owned_by": "muse",
+     "description": "Muse Image 2.0 —— 文生图 / 图像编辑（1-4张输出、精确像素尺寸、WebP/PNG/JPEG、最高10张/50MB参考图）"},
     {"id": "muse-image", "object": "model", "owned_by": "muse",
-     "description": "Muse Image —— 文生图 / 图像编辑（网页免费额度）"},
+     "description": "Muse Image（自动路由至 Muse Image 2.0 全量能力）"},
+    {"id": "muse-video-2.0", "object": "model", "owned_by": "muse",
+     "description": "Muse Video 2.0 —— 多模态生视频（720p、6种比例、4-30秒、最高20图/5视频/5音频参考）"},
     {"id": "muse-video", "object": "model", "owned_by": "muse",
-     "description": "Muse Video —— 文生视频 / 图生视频（网页免费额度）"},
+     "description": "Muse Video（自动路由至 Muse Video 2.0 全量能力）"},
 ]
 
 # 下游（Codex / Cline / 各种客户端）习惯按 OpenAI、Anthropic 的名字传模型，
@@ -336,7 +341,7 @@ MODELS = [
 #
 # 说明：muse.ai 网页是自动路由的 agent，对外**没有可枚举的模型清单**，
 # 能稳定调用的就是三条真实能力 —— Muse Spark（语言/代码）、
-# Muse Image（生图）、Muse Video（生视频）。别名只是让下游不用改配置。
+# Muse Image 2.0（生图）、Muse Video 2.0（生视频）。别名全部对齐到对应 2.0 能力。
 MODEL_ALIASES = {
     # ---- 文本 / 代码 → muse-spark ----
     "muse-text": "muse-spark", "muse-chat": "muse-spark", "muse-llm": "muse-spark",
@@ -354,19 +359,24 @@ MODEL_ALIASES = {
     "deepseek-chat": "muse-spark", "deepseek-coder": "muse-spark",
     "deepseek-reasoner": "muse-spark", "qwen-coder": "muse-spark",
     "gemini-2.5-pro": "muse-spark", "gemini-2.5-flash": "muse-spark",
-    # ---- 生图 → muse-image ----
-    "muse-img": "muse-image", "dall-e": "muse-image", "dall-e-3": "muse-image",
-    "gpt-image-1": "muse-image", "flux": "muse-image", "midjourney": "muse-image",
-    # ---- 生视频 → muse-video ----
-    "muse-vid": "muse-video", "muse-videos": "muse-video",
-    "sora": "muse-video", "sora-2": "muse-video", "veo": "muse-video",
-    "veo-3": "muse-video", "kling": "muse-video", "runway": "muse-video",
+    # ---- 生图 → muse-image-2.0（含旧版 muse-image 与 OpenAI/第三方别名） ----
+    "muse-image": "muse-image-2.0", "muse-img": "muse-image-2.0",
+    "muse-image-2": "muse-image-2.0", "muse-img-2": "muse-image-2.0", "muse-image2": "muse-image-2.0",
+    "dall-e": "muse-image-2.0", "dall-e-3": "muse-image-2.0",
+    "gpt-image-1": "muse-image-2.0", "flux": "muse-image-2.0", "midjourney": "muse-image-2.0",
+    # ---- 生视频 → muse-video-2.0（含旧版 muse-video 与 Sora/Veo 等别名） ----
+    "muse-video": "muse-video-2.0", "muse-vid": "muse-video-2.0", "muse-videos": "muse-video-2.0",
+    "muse-video-2": "muse-video-2.0", "muse-vid-2": "muse-video-2.0", "muse-video2": "muse-video-2.0",
+    "sora": "muse-video-2.0", "sora-2": "muse-video-2.0", "veo": "muse-video-2.0",
+    "veo-3": "muse-video-2.0", "kling": "muse-video-2.0", "runway": "muse-video-2.0",
 }
 
 
-def resolve_model(name: str | None, default: str = "muse-image") -> str:
+def resolve_model(name: str | None, default: str = "muse-image-2.0") -> str:
     n = (name or "").strip().lower()
-    return MODEL_ALIASES.get(n, n or default)
+    if not n:
+        return MODEL_ALIASES.get(default, default)
+    return MODEL_ALIASES.get(n, n)
 
 
 # ------------------------- 鉴权 -------------------------
@@ -567,7 +577,9 @@ class ImageRequest(BaseModel):
     size: str | None = None
     aspect_ratio: str | None = None
     response_format: str = "url"      # url | b64_json
-    timeout: int | None = Field(default=None, ge=1, le=600)
+    output_format: str | None = None  # webp | png | jpeg
+    format: str | None = None
+    timeout: int | None = Field(default=None, ge=1, le=86400)
     extra: str | None = None
     image: Any = None
     images: list | None = None
@@ -581,7 +593,9 @@ class ImageRequest(BaseModel):
 class VideoRequest(BaseModel):
     prompt: str
     model: str = "muse-video"
-    duration: int | None = None
+    n: int | None = None
+    duration: Any = None
+    seconds: Any = None
     size: str | None = None
     aspect_ratio: str | None = None
     resolution: str | None = None
@@ -754,8 +768,275 @@ def _image_value(value: Any) -> str | None:
     return None
 
 
+IMAGE_2_MODEL = "muse-image-2.0"
+VIDEO_2_MODEL = "muse-video-2.0"
+
+IMAGE_2_MAX_REFS = 10
+IMAGE_2_MAX_FILE_BYTES = 50_000_000
+IMAGE_2_MAX_TOTAL_BYTES = 10 * IMAGE_2_MAX_FILE_BYTES
+IMAGE_2_ALLOWED_MIMES = {
+    "image/jpeg", "image/png", "image/gif", "image/webp",
+    "image/x-icon", "image/vnd.microsoft.icon",
+}
+IMAGE_2_OUTPUT_FORMATS = {"webp", "png", "jpeg"}
+IMAGE_2_MIN_PIXELS = 262_144
+IMAGE_2_MAX_PIXELS = 4_608_000
+IMAGE_2_MIN_RATIO = 0.25
+IMAGE_2_MAX_RATIO = 4.0
+
+VIDEO_2_MAX_IMAGE_REFS = 20
+VIDEO_2_MAX_VIDEO_REFS = 5
+VIDEO_2_MAX_AUDIO_REFS = 5
+VIDEO_2_MAX_TOTAL_REFS = VIDEO_2_MAX_IMAGE_REFS + VIDEO_2_MAX_VIDEO_REFS + VIDEO_2_MAX_AUDIO_REFS
+VIDEO_2_MAX_TOTAL_BYTES = 500 * 1024 * 1024
+VIDEO_2_MIN_DURATION = 4
+VIDEO_2_MAX_DURATION = 30
+VIDEO_2_ASPECT_SPECS = {
+    "16:9": ("1280x720", "16:9 宽屏横屏画幅（16:9 widescreen landscape, 1280x720, 720p）"),
+    "9:16": ("720x1280", "严格 9:16 竖屏满屏画幅（9:16 vertical portrait, 720x1280, 720p，高大于宽，严禁横屏或黑边）"),
+    "4:3":  ("960x720",  "4:3 横向画幅（4:3 aspect ratio, 960x720, 720p）"),
+    "3:4":  ("720x960",  "3:4 竖向画幅（3:4 portrait aspect ratio, 720x960, 720p）"),
+    "1:1":  ("720x720",  "1:1 正方形画幅（1:1 square aspect ratio, 720x720, 720p）"),
+    "21:9": ("1680x720", "21:9 超宽电影画幅（21:9 ultrawide aspect ratio, 1680x720, 720p）"),
+}
+_VIDEO_2_DIM_TO_RATIO = {dim: ratio for ratio, (dim, _) in VIDEO_2_ASPECT_SPECS.items()}
+_NAMED_RATIOS = {"landscape": "16:9", "横屏": "16:9", "portrait": "9:16", "竖屏": "9:16", "square": "1:1", "正方形": "1:1"}
+
+
+def _is_bool_or_non_int(val: Any) -> bool:
+    if isinstance(val, bool):
+        return True
+    if isinstance(val, int):
+        return False
+    if isinstance(val, float):
+        return not val.is_integer()
+    if isinstance(val, str):
+        s = val.strip()
+        return not bool(re.fullmatch(r"[+-]?\d+", s))
+    return True
+
+
+def _parse_int_duration(val: Any) -> int | None:
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, float):
+        return int(val) if val.is_integer() else None
+    if isinstance(val, str):
+        m = re.fullmatch(r"\s*([+-]?\d+)\s*(?:s|sec|secs|second|seconds|秒)?\s*", val, re.I)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _parse_ratio_expr(val: str) -> tuple[str, float] | None:
+    s = (val or "").strip().lower().replace("：", ":")
+    if not s or s == "auto":
+        return None
+    s = _NAMED_RATIOS.get(s, s)
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*[:/]\s*(\d+(?:\.\d+)?)", s)
+    if not m:
+        return None
+    w, h = float(m.group(1)), float(m.group(2))
+    if not (math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0):
+        return None
+    norm = f"{m.group(1)}:{m.group(2)}"
+    return norm, w / h
+
+
+def _parse_pixel_expr(val: str) -> tuple[int, int] | None:
+    m = re.fullmatch(r"\s*(\d+)\s*[x×\*]\s*(\d+)\s*", val or "", re.I)
+    if not m:
+        return None
+    w, h = int(m.group(1)), int(m.group(2))
+    return (w, h) if (w > 0 and h > 0) else None
+
+
+def _align16(n: int) -> int:
+    return ((n + 15) // 16) * 16
+
+
+def _canonical_output_format(fmt: str | None) -> str | None:
+    if fmt is None or not str(fmt).strip():
+        return None
+    f = str(fmt).strip().lower()
+    if f.startswith("image/"):
+        f = f.split("/", 1)[1]
+    if f == "jpg":
+        f = "jpeg"
+    if f not in IMAGE_2_OUTPUT_FORMATS:
+        raise HTTPException(400, f"output_format 不受支持（{fmt}），仅支持 webp、png、jpeg")
+    return f
+
+
+def _normalize_image_request(req: ImageRequest) -> dict:
+    model = resolve_model(req.model, default="muse-image")
+    is_v2 = model == IMAGE_2_MODEL
+    n_val = req.n
+    if _is_bool_or_non_int(n_val) or int(n_val) < 1:
+        raise HTTPException(400, "n 必须是大于 0 的整数")
+    n = int(n_val)
+    if is_v2 and n > 4:
+        raise HTTPException(400, f"muse-image-2.0 每次请求输出数量仅支持 1–4 张（当前 {n}）")
+
+    raw_fmt = req.output_format if req.output_format is not None else req.format
+    out_fmt = _canonical_output_format(raw_fmt)
+    if is_v2 and out_fmt is None:
+        out_fmt = "webp"
+
+    if is_v2 and any(getattr(req, k) for k in ("videos", "audios", "files")):
+        raise HTTPException(400, "muse-image-2.0 仅支持图片参考（JPEG/PNG/GIF/WebP/ICO）")
+
+    raw_ar = (req.aspect_ratio or "").strip()
+    raw_sz = (req.size or "").strip()
+    resolved_size = req.size or "auto"
+    resolved_ar = req.aspect_ratio
+
+    if is_v2:
+        ar_parsed = None
+        if raw_ar and raw_ar.lower() != "auto":
+            ar_parsed = _parse_ratio_expr(raw_ar)
+            if not ar_parsed:
+                raise HTTPException(400, f"muse-image-2.0 aspect_ratio 格式无效：{raw_ar}")
+            if not (IMAGE_2_MIN_RATIO <= ar_parsed[1] <= IMAGE_2_MAX_RATIO):
+                raise HTTPException(400, f"muse-image-2.0 输出比例须在 1:4 到 4:1 之间（当前 {raw_ar}）")
+            resolved_ar = ar_parsed[0]
+
+        if raw_sz and raw_sz.lower() != "auto":
+            sz_as_ratio = _parse_ratio_expr(raw_sz)
+            sz_as_px = _parse_pixel_expr(raw_sz)
+            if sz_as_ratio:
+                if not (IMAGE_2_MIN_RATIO <= sz_as_ratio[1] <= IMAGE_2_MAX_RATIO):
+                    raise HTTPException(400, f"muse-image-2.0 输出比例须在 1:4 到 4:1 之间（当前 {raw_sz}）")
+                if ar_parsed and abs(sz_as_ratio[1] - ar_parsed[1]) / ar_parsed[1] > 0.02:
+                    raise HTTPException(400, f"size ({raw_sz}) 与 aspect_ratio ({raw_ar}) 冲突")
+                resolved_ar = sz_as_ratio[0]
+                resolved_size = "auto"
+            elif sz_as_px:
+                w = _align16(sz_as_px[0])
+                h = _align16(sz_as_px[1])
+                ratio_val = w / h
+                pixels = w * h
+                if not (IMAGE_2_MIN_RATIO <= ratio_val <= IMAGE_2_MAX_RATIO):
+                    raise HTTPException(
+                        400, f"muse-image-2.0 输出比例须在 1:4 到 4:1 之间（16 像素对齐后为 {w}x{h}）")
+                if not (IMAGE_2_MIN_PIXELS <= pixels <= IMAGE_2_MAX_PIXELS):
+                    raise HTTPException(
+                        400,
+                        f"muse-image-2.0 总像素须在 {IMAGE_2_MIN_PIXELS:,}–{IMAGE_2_MAX_PIXELS:,} 之间"
+                        f"（向上取整到 16 倍数后为 {w}x{h} = {pixels:,} 像素）")
+                if ar_parsed and abs(ratio_val - ar_parsed[1]) / ar_parsed[1] > 0.15:
+                    raise HTTPException(
+                        400, f"size ({w}x{h}) 与 aspect_ratio ({resolved_ar}) 比例冲突")
+                resolved_size = f"{w}x{h}"
+            else:
+                raise HTTPException(400, f"muse-image-2.0 size 格式无效（需为 宽x高 或 auto）：{raw_sz}")
+        else:
+            resolved_size = "auto"
+
+    return {
+        "model": model,
+        "is_v2": is_v2,
+        "n": n,
+        "output_format": out_fmt,
+        "size": resolved_size,
+        "aspect_ratio": resolved_ar,
+        "max_files": IMAGE_2_MAX_REFS if is_v2 else MAX_REFERENCE_IMAGES,
+        "max_file_bytes": IMAGE_2_MAX_FILE_BYTES if is_v2 else MAX_REFERENCE_IMAGE_BYTES,
+        "max_total_bytes": IMAGE_2_MAX_TOTAL_BYTES if is_v2 else MAX_REFERENCE_TOTAL_BYTES,
+        "allowed_mimes": IMAGE_2_ALLOWED_MIMES if is_v2 else None,
+    }
+
+
+def _normalize_video_request(req: VideoRequest, kinds: list[str] | None = None) -> dict:
+    model = resolve_model(req.model, default="muse-video")
+    is_v2 = model == VIDEO_2_MODEL
+
+    if is_v2 and req.n is not None:
+        if _is_bool_or_non_int(req.n) or int(req.n) != 1:
+            raise HTTPException(400, "muse-video-2.0 每次请求仅支持输出 1 段视频（n=1）")
+
+    raw_dur = req.duration if req.duration is not None else req.seconds
+    if raw_dur is None:
+        dur = 6
+    else:
+        parsed_dur = _parse_int_duration(raw_dur)
+        if parsed_dur is None:
+            raise HTTPException(400, f"视频时长 duration 必须是整数秒（当前 {raw_dur}）")
+        dur = parsed_dur
+        if is_v2 and not (VIDEO_2_MIN_DURATION <= dur <= VIDEO_2_MAX_DURATION):
+            raise HTTPException(
+                400, f"muse-video-2.0 时长须为 {VIDEO_2_MIN_DURATION}–{VIDEO_2_MAX_DURATION} 秒整数（当前 {dur} 秒）")
+
+    def _pick_v2_ratio(raw: str | None) -> str | None:
+        s = (raw or "").strip().lower().replace("：", ":").replace("×", "x").replace("*", "x").replace("/", ":")
+        if not s or s == "auto":
+            return None
+        s = _NAMED_RATIOS.get(s, s)
+        if s in VIDEO_2_ASPECT_SPECS:
+            return s
+        return _VIDEO_2_DIM_TO_RATIO.get(s)
+
+    ar_raw = (req.aspect_ratio or "").strip()
+    sz_raw = (req.size or "").strip()
+    resolved_ar = None
+    if is_v2:
+        r_ar = _pick_v2_ratio(ar_raw)
+        r_sz = _pick_v2_ratio(sz_raw)
+        if ar_raw and ar_raw.lower() != "auto" and not r_ar:
+            raise HTTPException(
+                400, f"muse-video-2.0 不支持的输出比例 {ar_raw}；仅支持 16:9、9:16、4:3、3:4、1:1、21:9")
+        if sz_raw and sz_raw.lower() != "auto" and not r_sz:
+            raise HTTPException(
+                400,
+                f"muse-video-2.0 不支持的尺寸 {sz_raw}；仅支持 720p 对应规格："
+                "1280x720(16:9)、720x1280(9:16)、960x720(4:3)、720x960(3:4)、720x720(1:1)、1680x720(21:9)")
+        if r_ar and r_sz and r_ar != r_sz:
+            raise HTTPException(400, f"size ({sz_raw}) 与 aspect_ratio ({ar_raw}) 比例冲突")
+        resolved_ar = r_ar or r_sz or "16:9"
+        resolved_size = VIDEO_2_ASPECT_SPECS[resolved_ar][0]
+    else:
+        resolved_ar = req.aspect_ratio
+        resolved_size = req.size
+
+    res_raw = (req.resolution or "").strip().lower().replace("×", "x")
+    if is_v2:
+        allowed_res = {"", "auto", "720p", "720"}
+        if resolved_size:
+            allowed_res.add(resolved_size)
+        if res_raw not in allowed_res:
+            raise HTTPException(400, f"muse-video-2.0 分辨率仅支持 720p（当前 {req.resolution}）")
+        resolved_res = "720p"
+    else:
+        resolved_res = req.resolution
+
+    if is_v2 and kinds is not None:
+        counts = collections.Counter(kinds)
+        if counts["document"]:
+            raise HTTPException(400, "muse-video-2.0 仅支持参考图片、参考视频与参考音频，不支持文档")
+        if counts["image"] > VIDEO_2_MAX_IMAGE_REFS:
+            raise HTTPException(400, f"muse-video-2.0 参考图片最多 {VIDEO_2_MAX_IMAGE_REFS} 张（当前 {counts['image']} 张）")
+        if counts["video"] > VIDEO_2_MAX_VIDEO_REFS:
+            raise HTTPException(400, f"muse-video-2.0 参考视频最多 {VIDEO_2_MAX_VIDEO_REFS} 段（当前 {counts['video']} 段）")
+        if counts["audio"] > VIDEO_2_MAX_AUDIO_REFS:
+            raise HTTPException(400, f"muse-video-2.0 参考音频最多 {VIDEO_2_MAX_AUDIO_REFS} 段（当前 {counts['audio']} 段）")
+
+    return {
+        "model": model,
+        "is_v2": is_v2,
+        "duration": dur,
+        "aspect_ratio": resolved_ar,
+        "size": resolved_size,
+        "resolution": resolved_res,
+        "max_files": VIDEO_2_MAX_TOTAL_REFS if is_v2 else MAX_REFERENCE_IMAGES,
+        "max_total_bytes": VIDEO_2_MAX_TOTAL_BYTES if is_v2 else MAX_REFERENCE_TOTAL_BYTES,
+    }
+
+
 def _reference_list(images: list | None, legacy: list[Any], field: str,
-                    extra: dict[str, list | None] | None = None) -> list[str]:
+                    extra: dict[str, list | None] | None = None,
+                    max_files: int = MAX_REFERENCE_IMAGES) -> list[str]:
     """Validate ordered references and make legacy precedence explicit.
 
     顺序：images（或旧版单图字段）在前，其后依次是 videos / audios / files。
@@ -775,8 +1056,8 @@ def _reference_list(images: list | None, legacy: list[Any], field: str,
                 raise HTTPException(400, f"{name} 必须是数组")
             groups.append((name, values))
     total = sum(len(values) for _, values in groups)
-    if total > MAX_REFERENCE_IMAGES:
-        raise HTTPException(400, f"参考素材最多 {MAX_REFERENCE_IMAGES} 个（当前 {total} 个）")
+    if total > max_files:
+        raise HTTPException(400, f"参考素材最多 {max_files} 个（当前 {total} 个）")
     refs = []
     for name, values in groups:
         for index, value in enumerate(values):
@@ -791,15 +1072,20 @@ def _extra_media(req) -> dict[str, list | None]:
     return {"videos": req.videos, "audios": req.audios, "files": req.files}
 
 
-def _image_references(req: ImageRequest) -> list[str]:
+def _image_references(req: ImageRequest, max_files: int | None = None) -> list[str]:
+    limit = max_files if max_files is not None else MAX_REFERENCE_IMAGES
     return _reference_list(req.images, [req.reference_image, req.image], "images",
-                           _extra_media(req))
+                           _extra_media(req), max_files=limit)
 
 
-def _video_references(req: VideoRequest) -> list[str]:
+def _video_references(req: VideoRequest, max_files: int | None = None) -> list[str]:
+    limit = max_files if max_files is not None else (
+        VIDEO_2_MAX_TOTAL_REFS if resolve_model(req.model, default="muse-video") == VIDEO_2_MODEL
+        else MAX_REFERENCE_IMAGES
+    )
     return _reference_list(
         req.images, [req.reference_image, req.image_url, req.image], "images",
-        _extra_media(req))
+        _extra_media(req), max_files=limit)
 
 
 def _reference_kinds(prepared: list[str]) -> list[str]:
@@ -831,44 +1117,29 @@ def _reference_legend(kinds: list[str]) -> str:
         parts.append(f"[{_KIND_TOKENS[kind]}{seen[kind]}] 是第 {index} 个附件（{_KIND_LABELS[kind][1]}）")
     return "附件对照：" + "，".join(parts)
 
-def build_image_prompt(r: ImageRequest, kinds: list[str] | None = None) -> str:
-    refs = _image_references(r)
-    has_ref = bool(refs)
-    kinds = kinds or ["image"] * len(refs)
-    if has_ref and any(k != "image" for k in kinds):
-        parts = [f"基于我本次上传附带的参考素材（{_describe_kinds(kinds)}；{_reference_legend(kinds)}；"
-                 f"只使用本次上传的这些附件，各附件的用途以下面的描述为准）"
-                 f"进行生图/编辑，输出一张图片：{r.prompt.strip()}"]
-    elif len(refs) > 1 and _REFERENCE_TOKEN.search(r.prompt):
-        parts = [f"基于我本次上传附带的参考图片（{_reference_legend(kinds)}）进行生图/编辑：{r.prompt.strip()}"]
-    elif has_ref:
-        parts = [f"基于我本次上传附带的参考图片进行生图/编辑：{r.prompt.strip()}"]
-    else:
-        parts = [f"全新文生图创作（当前未提供任何参考图，请勿查找历史相册或向用户索要原图，直接根据文字描述从零绘制生成一张全新图片）：{r.prompt.strip()}"]
-    ar = (r.aspect_ratio or "").strip().lower()
-    sz = (r.size or "").strip().lower()
-
-    if any(k in ar or k in sz for k in ("9:16", "9/16", "portrait", "竖屏", "720x1280", "1080x1920")):
-        parts.append("【画面构图与比例要求】：严格 9:16 竖屏满屏画幅（9:16 vertical portrait aspect ratio，高大于宽的手机全屏竖版画面），绝对不要生成横屏，保持垂直构图")
-    elif any(k in ar or k in sz for k in ("16:9", "16/9", "landscape", "横屏", "1280x720", "1920x1080")):
-        parts.append("【画面构图与比例要求】：16:9 宽屏横屏画幅（16:9 widescreen landscape aspect ratio）")
-    elif any(k in ar or k in sz for k in ("1:1", "square", "正方形", "1024x1024")):
-        parts.append("【画面构图与比例要求】：1:1 正方形画幅（1:1 square aspect ratio）")
-    elif any(k in ar or k in sz for k in ("4:3", "4/3")):
-        parts.append("【画面构图与比例要求】：4:3 比例画幅")
-    elif any(k in ar or k in sz for k in ("3:4", "3/4")):
-        parts.append("【画面构图与比例要求】：3:4 竖向画幅")
-    elif r.aspect_ratio:
-        parts.append(f"【画面构图与比例要求】：{r.aspect_ratio} 画面比例")
-    elif r.size:
-        parts.append(f"尺寸/比例：{r.size}")
-
-    if has_ref and "image" in kinds:
-        parts.append("【纯净画面要求】：彻底清除并去除参考图中的所有文字、水印、签名、角标及Logo标记（clean image without any watermark, text, or logo），输出绝对纯净无字画面")
-
-    if r.extra:
-        parts.append(r.extra)
-    return "，".join(parts)
+def build_image_prompt(r: ImageRequest, kinds: list[str] | None = None, spec: dict | None = None) -> str:
+    spec = spec or _normalize_image_request(r)
+    _image_references(r, max_files=spec["max_files"])
+    user_prompt = (r.prompt or "").strip()
+    param_parts: list[str] = []
+    n = spec["n"]
+    if n > 1:
+        param_parts.append(f"数量 {n} 张")
+    ar = ((spec.get("aspect_ratio") if spec["is_v2"] else r.aspect_ratio) or "").strip()
+    sz = ((spec.get("size") if spec["is_v2"] else r.size) or "").strip()
+    if ar and ar.lower() != "auto":
+        param_parts.append(f"比例 {ar}")
+    if sz and sz.lower() != "auto":
+        param_parts.append(f"尺寸 {sz}")
+    explicit_fmt = r.output_format if r.output_format is not None else r.format
+    if explicit_fmt and spec.get("output_format"):
+        param_parts.append(f"格式 {spec['output_format'].upper()}")
+    if r.extra and r.extra.strip():
+        param_parts.append(r.extra.strip())
+    if not param_parts:
+        return user_prompt
+    param_line = "参数：" + "，".join(param_parts)
+    return f"{user_prompt}\n{param_line}" if user_prompt else param_line
 
 
 _AUDIO_FORMAT_MIME = {
@@ -1182,58 +1453,29 @@ def parse_tool_calls(text: str) -> tuple[list[dict] | None, str]:
     return None, text
 
 
-def build_video_prompt(r: VideoRequest, kinds: list[str] | None = None) -> str:
-    user_prompt = r.prompt.strip()
-    ar = (r.aspect_ratio or "").strip().lower()
-    sz = (r.size or "").strip().lower()
-    dur = r.duration or 6
-    refs = _video_references(r)
-    has_ref = bool(refs)
-    kinds = kinds or ["image"] * len(refs)
-    if any(k != "image" for k in kinds):
-        # 不再默认「第一张图作起始画面」：实测会把模型拉回图片场景、忽略参考视频
-        reference_instruction = (
-            f"基于我本次上传的参考素材（{_describe_kinds(kinds)}）生成视频"
-            f"（{_reference_legend(kinds)}；只使用本次上传的这些附件，严禁使用历史素材；"
-            "各附件的用途以下面的描述为准）")
-    elif len(refs) > 1 and _REFERENCE_TOKEN.search(user_prompt):
-        reference_instruction = (
-            f"基于我本次上传的 {len(refs)} 张参考图片生成视频（{_reference_legend(kinds)}；"
-            "各图片的用途以下面的描述为准，未说明时以第一张作为主要起始画面；严禁使用历史图片或其他图像）")
-    elif len(refs) > 1:
-        reference_instruction = (
-            f"基于我本次上传的 {len(refs)} 张参考图片生成视频（以第一张作为主要起始画面，"
-            "其余图片作为主体、场景与风格参考，严禁使用历史图片或其他图像）")
-    else:
-        reference_instruction = (
-            "基于我本次上传的参考图片附件作为第一帧参考图（严禁使用历史图片或任何其他图像，"
-            "必须严格以我当前刚刚上传并附带在此处的这张图片为起始帧）")
+def build_video_prompt(r: VideoRequest, kinds: list[str] | None = None, spec: dict | None = None) -> str:
+    spec = spec or _normalize_video_request(r, kinds=kinds)
+    _video_references(r, max_files=spec["max_files"])
+    user_prompt = (r.prompt or "").strip()
+    ar = ((spec.get("aspect_ratio") if spec["is_v2"] else r.aspect_ratio) or "").strip()
+    sz = ((spec.get("size") if spec["is_v2"] else r.size) or "").strip()
+    dur = spec["duration"]
 
-    gen_word = "图生视频" if all(k == "image" for k in kinds) else "视频"
-    is_vertical = any(k in ar or k in sz for k in ("9:16", "9/16", "portrait", "竖屏", "720x1280", "1080x1920"))
+    param_parts: list[str] = []
+    if ar and sz:
+        param_parts.append(f"比例 {ar}（{sz}）")
+    elif ar:
+        param_parts.append(f"比例 {ar}")
+    elif sz:
+        param_parts.append(f"尺寸 {sz}")
+    param_parts.append(f"时长 {dur} 秒")
+    if spec.get("resolution"):
+        param_parts.append(f"分辨率 {spec['resolution']}")
+    if r.extra and r.extra.strip():
+        param_parts.append(r.extra.strip())
 
-    parts = []
-    if is_vertical:
-        if has_ref:
-            parts.append(f"{reference_instruction}：生成一个严格9:16竖屏手机满屏的动态{gen_word}（9:16 vertical portrait video，720x1280，高大于宽的手机全屏竖版画面，严禁生成横屏或黑边，时长严格为 {dur} 秒）：{user_prompt}")
-        else:
-            parts.append(f"全新文生视频创作（纯文本全新生成，严禁参考任何历史图片或上下文）：生成一个严格9:16竖屏手机满屏视频（9:16 vertical portrait video，720x1280，高大于宽的手机全屏竖版画面，严禁生成横屏或带有左右黑边，保持垂直构图，时长严格为 {dur} 秒）：{user_prompt}")
-    elif any(k in ar or k in sz for k in ("16:9", "16/9", "landscape", "横屏", "1280x720", "1920x1080")):
-        if has_ref:
-            parts.append(f"{reference_instruction}：生成一个16:9宽屏横屏{gen_word}（16:9 widescreen landscape video，时长严格为 {dur} 秒）：{user_prompt}")
-        else:
-            parts.append(f"全新文生视频创作（纯文本全新生成，严禁参考任何历史图片或上下文）：生成一个16:9横屏宽屏视频（16:9 widescreen landscape video，时长严格为 {dur} 秒）：{user_prompt}")
-    else:
-        if has_ref:
-            parts.append(f"{reference_instruction}：生成动态{gen_word}（时长严格为 {dur} 秒）：{user_prompt}")
-        else:
-            parts.append(f"全新文生视频创作（纯文本全新生成，严禁参考任何历史图片或上下文）：生成一个视频（时长严格为 {dur} 秒）：{user_prompt}")
-
-    if r.resolution:
-        parts.append(f"画质规格：{r.resolution}")
-    if r.extra:
-        parts.append(r.extra)
-    return "，".join(parts)
+    param_line = "参数：" + "，".join(param_parts)
+    return f"{user_prompt}\n{param_line}" if user_prompt else param_line
 
 
 def media_url(name: str) -> str:
@@ -1560,7 +1802,8 @@ def _run_generation(prompt: str, kind: str, timeout: int,
                     account_id: str | None = None, on_progress=None,
                     reference_image: str | None = None,
                     reference_images: list[str] | None = None,
-                    on_acquired=None, on_account=None, on_queue=None, on_error=None) -> tuple[dict, str | None]:
+                    on_acquired=None, on_account=None, on_queue=None, on_error=None,
+                    engine_options: dict | None = None) -> tuple[dict, str | None]:
     if not any(a.get("enabled", True) and a.get("cookies") for a in store.accounts):
         raise MuseGenerationError("没有可用的生成账号，请检查账号池")
     queue_timeout = QUEUE_POLICY.settings()["queue_timeout"]
@@ -1575,13 +1818,15 @@ def _run_generation(prompt: str, kind: str, timeout: int,
         # Both slots now belong to the two parallel attempts, which release them.
         return _run_generation_hedged(prompt, kind, timeout, on_progress, reference_image,
                                       reference_images, on_acquired, on_account, on_queue,
-                                      on_error, queued, queue_timeout)
+                                      on_error, queued, queue_timeout,
+                                      engine_options=engine_options)
     try:
         return _run_generation_locked(prompt, kind, timeout, account_id,
                                       on_progress, reference_image, reference_images,
                                       on_acquired=on_acquired, on_account=on_account,
                                       on_queue=on_queue, on_error=on_error,
-                                      queued=queued, queue_timeout=queue_timeout)
+                                      queued=queued, queue_timeout=queue_timeout,
+                                      engine_options=engine_options)
     finally:
         GEN_LOCK.release()
 
@@ -1604,7 +1849,8 @@ def _hedge_error(errors: list[BaseException]) -> BaseException:
 
 
 def _run_generation_hedged(prompt, kind, timeout, on_progress, reference_image, reference_images,
-                           on_acquired, on_account, on_queue, on_error, queued, queue_timeout):
+                           on_acquired, on_account, on_queue, on_error, queued, queue_timeout,
+                           engine_options: dict | None = None):
     """Run one video on two accounts at once; the first delivered video wins.
 
     The caller already holds two GEN_LOCK slots; each branch releases one.
@@ -1637,7 +1883,7 @@ def _run_generation_hedged(prompt, kind, timeout, on_progress, reference_image, 
                 on_queue=on_queue if index == 0 else None,
                 on_error=on_error, queued=queued if index == 0 else 0.0,
                 queue_timeout=queue_timeout if index == 0 else VIDEO_HEDGE_LEASE_TIMEOUT,
-                stop_event=stops[index])
+                stop_event=stops[index], engine_options=engine_options)
             results.put((index, True, res))
         except BaseException as exc:  # noqa: BLE001 - reported to the waiting caller
             results.put((index, False, exc))
@@ -1666,7 +1912,8 @@ def _run_generation_locked(prompt: str, kind: str, timeout: int,
                     reference_images: list[str] | None = None,
                     deadline=None, on_acquired=None, on_account=None,
                     on_queue=None, on_error=None, queued=0.0, queue_timeout=None,
-                    stop_event: threading.Event | None = None) -> tuple[dict, str | None]:
+                    stop_event: threading.Event | None = None,
+                    engine_options: dict | None = None) -> tuple[dict, str | None]:
     def cancelled() -> bool:
         return stop_event is not None and stop_event.is_set()
 
@@ -1749,7 +1996,7 @@ def _run_generation_locked(prompt: str, kind: str, timeout: int,
                 if remaining <= 0:
                     raise MuseGenerationError("生成准备超时（不含排队时间），尚未发送本次提示词")
                 refs = list(reference_images or [])
-                engine_kwargs = {}
+                engine_kwargs = dict(engine_options or {})
                 if len(refs) == 1 and not reference_image:
                     reference_image = refs[0]
                 elif len(refs) > 1:
@@ -1805,6 +2052,306 @@ def _record_generation_failure(cur_acc: dict, exc: Exception) -> Exception:
     return MuseGenerationError(f"生成失败: {exc}")
 
 
+_ORIG_RUN_GEN = _run_generation
+_ORIG_RUN_GEN_LOCKED = _run_generation_locked
+_STOP_BACKGROUND = threading.Event()
+_DECOUPLED_LOCK = threading.Lock()
+_ACTIVE_DECOUPLED_IDS: set[str] = set()
+
+
+def _can_use_decoupled() -> bool:
+    return (
+        _run_generation is _ORIG_RUN_GEN
+        and _run_generation_locked is _ORIG_RUN_GEN_LOCKED
+        and type(engine).generate is MuseEngine.generate
+        and "generate" not in engine.__dict__
+    )
+
+
+def _complete_task_record(tid: str, kind: str, res: dict, acc_id: str | None,
+                          timing_fields: dict, spec: dict):
+    if kind == "video":
+        vurl = media_url(res["filename"])
+        store.update_task(
+            tid, status="completed", progress=100, account=acc_id,
+            **timing_fields,
+            url=vurl,
+            video={"url": vurl},
+            result={"url": vurl,
+                    "filename": res["filename"],
+                    "bytes": res.get("size", res.get("bytes", 0)),
+                    "kind": res.get("kind", kind),
+                    "duration": spec.get("duration"),
+                    "resolution": spec.get("resolution"),
+                    "aspect_ratio": spec.get("aspect_ratio"),
+                    "size": spec.get("size")},
+        )
+        return
+    raw_items = res.get("items") if isinstance(res.get("items"), list) and res.get("items") else [res]
+    stored_items = [
+        {
+            **{k: entry[k] for k in ("filename", "size", "kind", "w", "h", "output_format")
+               if k in entry and entry[k] is not None},
+            "url": media_url(entry["filename"]),
+        }
+        for entry in raw_items
+    ]
+    first = stored_items[0]
+    store.update_task(
+        tid, status="completed", progress=100, account=acc_id,
+        **timing_fields,
+        url=first["url"],
+        urls=[x["url"] for x in stored_items],
+        result={**first, "items": stored_items},
+    )
+
+
+def _run_decoupled_async_task(tid: str, kind: str, prompt: str, timeout: int,
+                              spec: dict, engine_opts: dict,
+                              ref_images: list[str] | None = None,
+                              resume: bool = False):
+    """提交与轮询解耦执行器：提交拿到 thread_url 后立即释放并发槽与账号锁，按周期轻巡检并支持重启续询。"""
+    with _DECOUPLED_LOCK:
+        if tid in _ACTIVE_DECOUPLED_IDS:
+            return
+        _ACTIVE_DECOUPLED_IDS.add(tid)
+
+    snap = store.get_task(tid) or {}
+    timing = TaskTiming(store, tid)
+    if resume:
+        timing.started = bool(snap.get("started_at"))
+        timing.queue_elapsed = float(snap.get("queue_elapsed") or 0.0)
+
+    def _finish_fields() -> dict:
+        if resume:
+            total = round(max(0.0, time.time() - float(snap.get("created_at") or time.time())), 1)
+            q_el = round(float(snap.get("queue_elapsed") or 0.0), 1)
+            return {"elapsed": round(max(0.0, total - q_el), 1), "queue_elapsed": q_el, "total_elapsed": total}
+        return timing.finish()
+
+    deadline_ts = float(snap.get("deadline_ts") or (time.time() + max(1, int(timeout))))
+    store.update_task(tid, deadline_ts=deadline_ts, expect=kind)
+    queue_timeout = QUEUE_POLICY.settings()["queue_timeout"]
+    queued_so_far = float(snap.get("queue_elapsed") or 0.0)
+
+    def _with_browser_lease(account_id=None, force_rotate=False, fn=None):
+        nonlocal queued_so_far, deadline_ts
+        if not any(a.get("enabled", True) and a.get("cookies") for a in store.accounts):
+            raise MuseGenerationError("没有可用的生成账号，请检查账号池")
+        t_q0 = time.monotonic()
+        rem_q = max(0.001, queue_timeout - queued_so_far) if queue_timeout else None
+        if not GEN_LOCK.acquire(timeout=rem_q):
+            raise MuseGenerationError("排队时限已到，尚未开始生成；请稍后重试或调整独立排队时限")
+        cur_acc = None
+        try:
+            wait_acc = max(0.001, queue_timeout - (queued_so_far + time.monotonic() - t_q0)) if queue_timeout else None
+            cur_acc = ACCOUNT_POOL.acquire(
+                account_id=account_id, preferred_id=None,
+                rotate=(account_id is None), force_rotate=force_rotate, timeout=wait_acc,
+            )
+            waited = time.monotonic() - t_q0
+            cur_lease = store.get_task(tid) or snap
+            if not cur_lease.get("started_at"):
+                queued_so_far += waited
+                timing.queued(queued_so_far)
+                if not resume:
+                    # 排队等待时间不侵占提交/生成超时预算
+                    deadline_ts += waited
+                    store.update_task(tid, deadline_ts=deadline_ts)
+            _bind_account_proxy(cur_acc)
+            refreshed = _renew_and_persist(cur_acc["id"], wake_vm=True, force=force_rotate)
+            if refreshed:
+                cur_acc = refreshed
+            engine.start()
+            return fn(cur_acc), cur_acc["id"]
+        finally:
+            if cur_acc:
+                try:
+                    engine.close_current_page()
+                finally:
+                    _clear_account_proxy()
+                    ACCOUNT_POOL.release(cur_acc.get("id"))
+            GEN_LOCK.release()
+
+    try:
+        attempt = 0
+        busy_used = 0
+        attempt_limit = 2
+        last_exc: Exception | None = None
+        poll_interval = float(CFG.video_poll_interval if kind == "video" else CFG.image_poll_interval)
+        first_poll_delay = float(CFG.video_poll_delay if kind == "video" else CFG.image_poll_delay)
+        refresh_every = int(CFG.poll_refresh_every)
+        max_poll_errors = int(CFG.poll_max_errors)
+
+        while time.time() < deadline_ts and not _STOP_BACKGROUND.is_set():
+            cur = store.get_task(tid)
+            if not cur or cur.get("status") in ("completed", "failed"):
+                return
+            turl = cur.get("thread_url") or ""
+            if not turl:
+                if attempt >= attempt_limit:
+                    raise (last_exc or MuseGenerationError("任务提交失败"))
+                attempt += 1
+                try:
+                    def _do_submit(acc):
+                        timing.acquired()
+                        timing.account(acc["id"], attempt)
+                        store.update_task(tid, progress=15, account=acc["id"])
+                        rem = max(5.0, deadline_ts - time.time())
+                        return engine.submit_task(
+                            acc["cookies"], prompt, expect=kind, timeout=rem,
+                            expires=acc.get("cookies_exp"), account_id=acc["id"],
+                            on_progress=lambda p: store.update_task(tid, progress=p),
+                            reference_images=ref_images,
+                            initial_wait=CFG.submit_wait,
+                            on_thread=lambda u: store.update_task(tid, thread_url=u, account=acc["id"]),
+                            **engine_opts,
+                        )
+
+                    sub, used_id = _with_browser_lease(force_rotate=(attempt > 1), fn=_do_submit)
+                    store.mark(used_id, True, "")
+                    _sync_cookies(used_id)
+                    if sub.get("done"):
+                        _complete_task_record(tid, kind, sub["result"], used_id, _finish_fields(), spec)
+                        return
+                    turl = sub.get("thread_url") or ""
+                    store.update_task(
+                        tid, thread_url=turl, account=used_id, progress=45,
+                        upload_hashes=sub.get("upload_hashes") or [],
+                        baseline_sources=sub.get("baseline_sources") or [],
+                    )
+                    log.info("【解耦提交】任务 %s 已建线程并释放锁，进入轻轮询 -> %s", tid, turl)
+                    last_exc = None
+                except MuseModelRefusalError:
+                    raise
+                except MuseServiceBusyError as exc:
+                    _note_overload()
+                    last_exc = exc
+                    if busy_used < BUSY_RETRIES and (deadline_ts - time.time()) > BUSY_RETRY_DELAY + 30:
+                        busy_used += 1
+                        attempt_limit += 1
+                        timing.error(str(exc))
+                        if _STOP_BACKGROUND.wait(BUSY_RETRY_DELAY):
+                            return
+                        continue
+                    raise
+                except (MuseAuthError, MuseGenerationError, MuseProxyError) as exc:
+                    last_exc = exc
+                    timing.error(str(exc))
+                    cur_after = store.get_task(tid) or cur
+                    if cur_after.get("account") and isinstance(exc, MuseAuthError):
+                        store.mark(cur_after["account"], False, str(exc))
+                    if attempt >= attempt_limit:
+                        raise
+                    continue
+
+            # Phase 2: 轻轮询已建立的 thread_url（每轮仅占用 1~2 秒）
+            poll_idx = 0
+            consec_poll_err = 0
+            if resume:
+                wait_first = 0.2
+            else:
+                wait_first = first_poll_delay if first_poll_delay > 0 else poll_interval
+                rem_budget = max(0.0, deadline_ts - time.time())
+                if rem_budget > 1.0 and wait_first >= rem_budget:
+                    wait_first = max(0.5, rem_budget * 0.5)
+            while time.time() < deadline_ts and not _STOP_BACKGROUND.is_set():
+                step_wait = min(wait_first, max(0.05, deadline_ts - time.time()))
+                if step_wait > 0 and _STOP_BACKGROUND.wait(step_wait):
+                    return
+                if time.time() >= deadline_ts:
+                    break
+                wait_first = poll_interval
+                cur = store.get_task(tid)
+                if not cur or cur.get("status") in ("completed", "failed"):
+                    return
+                turl = cur.get("thread_url") or ""
+                if not turl:
+                    break
+                aid = cur.get("account")
+                try:
+                    def _do_poll(acc):
+                        return engine.poll_thread(
+                            acc["cookies"], turl, expect=kind,
+                            expires=acc.get("cookies_exp"), account_id=acc["id"],
+                            upload_hashes=cur.get("upload_hashes"),
+                            baseline_sources=cur.get("baseline_sources"),
+                            expected_count=engine_opts.get("expected_count", 1),
+                            output_format=engine_opts.get("output_format"),
+                            refresh=(refresh_every > 0 and poll_idx > 0 and poll_idx % refresh_every == 0),
+                            on_progress=lambda p: store.update_task(tid, progress=p),
+                        )
+
+                    polled, used_id = _with_browser_lease(account_id=aid, fn=_do_poll)
+                    consec_poll_err = 0
+                    store.mark(used_id, True, "")
+                    _sync_cookies(used_id)
+                    if polled.get("done"):
+                        _complete_task_record(tid, kind, polled["result"], used_id, _finish_fields(), spec)
+                        return
+                    poll_idx += 1
+                except MuseModelRefusalError:
+                    raise
+                except MuseServiceBusyError as exc:
+                    _note_overload()
+                    last_exc = exc
+                    if not resume and busy_used < BUSY_RETRIES and (deadline_ts - time.time()) > BUSY_RETRY_DELAY + 30:
+                        busy_used += 1
+                        attempt_limit += 1
+                        store.update_task(tid, thread_url="", error=None, last_error=str(exc))
+                        if _STOP_BACKGROUND.wait(BUSY_RETRY_DELAY):
+                            return
+                        break
+                    raise
+                except MuseAuthError as exc:
+                    if aid:
+                        store.mark(aid, False, str(exc))
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    consec_poll_err += 1
+                    timing.error(str(exc))
+                    log.warning("巡检任务 %s 线程异常（第 %d 次）: %s", tid, consec_poll_err, exc)
+                    if consec_poll_err >= max_poll_errors:
+                        raise MuseGenerationError(f"连续巡检线程失败: {exc}") from exc
+                    poll_idx += 1
+
+        if _STOP_BACKGROUND.is_set():
+            return
+        raise MuseGenerationError("等待生成超时，未出现新的生成结果")
+    except Exception as exc:  # noqa: BLE001
+        if not _STOP_BACKGROUND.is_set():
+            store.update_task(tid, status="failed", error=str(exc), **_finish_fields())
+    finally:
+        with _DECOUPLED_LOCK:
+            _ACTIVE_DECOUPLED_IDS.discard(tid)
+
+
+def _resume_decoupled_task(task: dict):
+    tid = task["id"]
+    kind = task.get("kind") or "video"
+    timeout = int(CFG.video_timeout if kind == "video" else CFG.image_timeout)
+    spec = {
+        "model": task.get("model") or (VIDEO_2_MODEL if kind == "video" else IMAGE_2_MODEL),
+        "n": task.get("n") or 1,
+        "size": task.get("size"),
+        "aspect_ratio": task.get("aspect_ratio"),
+        "output_format": task.get("output_format"),
+        "duration": task.get("duration"),
+        "resolution": task.get("resolution"),
+    }
+    engine_opts = {
+        "expected_count": int(task.get("n") or 1),
+        "output_format": task.get("output_format"),
+    }
+    threading.Thread(
+        target=_run_decoupled_async_task,
+        args=(tid, kind, task.get("api_prompt") or task.get("prompt") or "", timeout, spec, engine_opts),
+        kwargs={"resume": True},
+        daemon=True,
+        name=f"muse-resume-{tid[:8]}",
+    ).start()
+
+
 # ------------------------- 基础接口 -------------------------
 @app.get("/healthz")
 def healthz():
@@ -1825,47 +2372,92 @@ def models(_=Depends(auth)):
 
 
 # ------------------------- 生图 -------------------------
-def _image_response(req: ImageRequest, res: dict) -> dict:
-    item = {"revised_prompt": req.prompt, "url": media_url(res["filename"]),
-            "size": req.size or "auto", "kind": res["kind"], "bytes": res["size"]}
-    if req.response_format == "b64_json":
-        fpath = res.get("path") or os.path.join(CFG.media_dir, res["filename"])
-        with open(fpath, "rb") as f:
-            item["b64_json"] = base64.b64encode(f.read()).decode()
-        item.pop("url", None)
-    return {"created": int(time.time()), "data": [item]}
+def _image_response(req: ImageRequest, res: dict, spec: dict | None = None) -> dict:
+    raw_items = res.get("items") if isinstance(res.get("items"), list) and res.get("items") else [res]
+    data_items = []
+    for entry in raw_items:
+        item = {
+            "revised_prompt": req.prompt,
+            "url": media_url(entry["filename"]),
+            "size": (spec or {}).get("size") or req.size or "auto",
+            "kind": entry.get("kind", "image"),
+            "bytes": entry["size"],
+        }
+        fmt = entry.get("output_format") or (spec or {}).get("output_format")
+        if fmt:
+            item["output_format"] = fmt
+        if entry.get("w") and entry.get("h"):
+            item["width"] = entry["w"]
+            item["height"] = entry["h"]
+        if req.response_format == "b64_json":
+            fpath = entry.get("path") or os.path.join(CFG.media_dir, entry["filename"])
+            with open(fpath, "rb") as f:
+                item["b64_json"] = base64.b64encode(f.read()).decode()
+            item.pop("url", None)
+        data_items.append(item)
+    payload = {"created": int(time.time()), "data": data_items}
+    out_fmt = (spec or {}).get("output_format") or (raw_items[0].get("output_format") if raw_items else None)
+    if out_fmt:
+        payload["output_format"] = out_fmt
+    return payload
 
 
 def _generic_upload_mime(mime: str) -> bool:
     """multipart 上传常见的笼统类型（交给文件头识别）以及别名写法。"""
     return mime in ("application/octet-stream", "binary/octet-stream") or mime in (
-        "image/jpg", "audio/mp3", "audio/x-wav", "audio/wave", "audio/x-m4a",
+        "image/jpg", "image/ico", "image/icon", "application/ico",
+        "audio/mp3", "audio/x-wav", "audio/wave", "audio/x-m4a",
         "audio/m4a", "audio/x-flac", "audio/x-aac", "video/x-m4v")
 
 
-def _prepare_reference_images(images: list[str]) -> list[str]:
+def _prepare_reference_images(images: list[str], *,
+                              max_file_bytes: int = MAX_REFERENCE_IMAGE_BYTES,
+                              max_total_bytes: int = MAX_REFERENCE_TOTAL_BYTES,
+                              allowed_mimes: set[str] | None = None) -> list[str]:
     """Validate and snapshot all sources before a task is accepted."""
     prepared = []
     total_bytes = 0
+    total_label = (f"{max_total_bytes // (1024 * 1024)} MiB"
+                   if max_total_bytes % (1024 * 1024) == 0 else f"{max_total_bytes:,} 字节")
     for index, image in enumerate(images):
         try:
-            b64, mime = engine._normalize_image(image)
+            norm_kw = {}
+            if max_file_bytes != MAX_REFERENCE_IMAGE_BYTES:
+                norm_kw["max_file_bytes"] = max_file_bytes
+            if allowed_mimes is not None:
+                norm_kw["allowed_mimes"] = allowed_mimes
+            b64, mime = engine._normalize_image(image, **norm_kw)
             data = base64.b64decode(b64, validate=True)
         except (RefImageSafetyError, MuseGenerationError, binascii.Error, ValueError) as exc:
             raise HTTPException(400, f"images[{index}]: {exc}") from exc
         total_bytes += len(data)
-        if total_bytes > MAX_REFERENCE_TOTAL_BYTES:
+        if total_bytes > max_total_bytes:
             raise HTTPException(
-                400, f"参考素材总大小超过 {MAX_REFERENCE_TOTAL_BYTES // (1024 * 1024)} MiB 限制")
+                400, f"参考素材总大小超过 {total_label} 限制")
         prepared.append(f"data:{mime};base64,{b64}")
     return prepared
 
 
+def _image_engine_options(spec: dict) -> dict:
+    opts = {
+        "expected_count": spec["n"],
+        "max_reference_files": spec["max_files"],
+        "max_reference_file_bytes": spec["max_file_bytes"],
+        "max_reference_total_bytes": spec["max_total_bytes"],
+    }
+    if spec.get("output_format"):
+        opts["output_format"] = spec["output_format"]
+    if spec.get("allowed_mimes") is not None:
+        opts["allowed_reference_mimes"] = spec["allowed_mimes"]
+    return opts
+
+
 def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
-                 idempotency_key: str | None = None):
+                 idempotency_key: str | None = None, spec: dict | None = None):
     """Opt-in polling avoids reverse-proxy timeouts; no generation is repeated by polling."""
     if idempotency_key and len(idempotency_key) > 256:
         raise HTTPException(400, "Idempotency-Key too long")
+    spec = spec or _normalize_image_request(req)
     key_hash = hashlib.sha256(idempotency_key.encode()).hexdigest() if idempotency_key else None
     request_hash = hashlib.sha256(json.dumps(
         {"request": req.model_dump(by_alias=True), "references": reference_images},
@@ -1888,9 +2480,24 @@ def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
             raise HTTPException(429, "Image queue is full; retry later")
         task = store.create_task("image", req.prompt)
         tid = task["id"]
-        store.update_task(tid, api_prompt=prompt, size=req.size,
+        store.update_task(tid, api_prompt=prompt, model=spec["model"], n=spec["n"],
+                          size=spec["size"], aspect_ratio=spec.get("aspect_ratio"),
+                          output_format=spec.get("output_format"),
                           response_format=req.response_format, progress=0, queue_elapsed=0.0,
                           image_request_key=key_hash, image_request_hash=request_hash)
+
+    engine_opts = _image_engine_options(spec)
+
+    if _can_use_decoupled():
+        threading.Thread(
+            target=_run_decoupled_async_task,
+            args=(tid, "image", prompt, req.timeout or CFG.image_timeout, spec, engine_opts),
+            kwargs={"ref_images": reference_images},
+            daemon=True,
+        ).start()
+        return JSONResponse(status_code=202, content={
+            "id": tid, "task_id": tid, "object": "image.task", "status": "queued",
+            "progress": 0, "created_at": task["created_at"]})
 
     def worker():
         timing = TaskTiming(store, tid)
@@ -1903,13 +2510,9 @@ def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
                 reference_images=reference_images,
                 on_progress=lambda p: store.update_task(tid, progress=p),
                 on_acquired=_on_acquired, on_account=timing.account,
-                on_queue=timing.queued, on_error=timing.error)
-            # Store only media metadata, not large base64 payloads or reference credentials.
-            store.update_task(tid, status="completed", progress=100, account=acc_id,
-                              **timing.finish(),
-                              url=media_url(res["filename"]),
-                              result={**{k: res[k] for k in ("filename", "size", "kind")},
-                                      "url": media_url(res["filename"])})
+                on_queue=timing.queued, on_error=timing.error,
+                engine_options=engine_opts)
+            _complete_task_record(tid, "image", res, acc_id, timing.finish(), spec)
         except Exception as exc:  # noqa: BLE001
             store.update_task(tid, status="failed", error=str(exc),
                               **timing.finish())
@@ -1923,8 +2526,16 @@ def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
 @app.post("/v1/images/tasks")
 def create_image_task(req: ImageRequest,
                       idempotency_key: str | None = Header(default=None), _=Depends(auth)):
-    refs = _prepare_reference_images(_image_references(req))
-    return _queue_image(req, build_image_prompt(req, _reference_kinds(refs)), refs, idempotency_key)
+    spec = _normalize_image_request(req)
+    raw_refs = _image_references(req, max_files=spec["max_files"])
+    refs = _prepare_reference_images(
+        raw_refs,
+        max_file_bytes=spec["max_file_bytes"],
+        max_total_bytes=spec["max_total_bytes"],
+        allowed_mimes=spec["allowed_mimes"],
+    )
+    return _queue_image(req, build_image_prompt(req, _reference_kinds(refs), spec=spec),
+                        refs, idempotency_key, spec=spec)
 
 
 @app.get("/v1/images/tasks/{task_id}")
@@ -1934,29 +2545,43 @@ def get_image_task(task_id: str, _=Depends(auth)):
         raise HTTPException(404, "image task 不存在")
     out = dict(task)
     if out.get("status") == "completed":
-        req = ImageRequest(prompt=out["prompt"], size=out.get("size"),
-                           response_format=out.get("response_format") or "url")
-        out.update(_image_response(req, out["result"]))
+        req = ImageRequest(
+            prompt=out["prompt"],
+            model=out.get("model") or "muse-image",
+            n=out.get("n") or 1,
+            size=out.get("size"),
+            aspect_ratio=out.get("aspect_ratio"),
+            output_format=out.get("output_format"),
+            response_format=out.get("response_format") or "url",
+        )
+        spec = {"size": out.get("size") or "auto", "output_format": out.get("output_format")}
+        out.update(_image_response(req, out["result"], spec=spec))
     return out
 
 
 @app.post("/v1/images/generations")
 async def images_generations(req: ImageRequest, _=Depends(auth)):
+    spec = _normalize_image_request(req)
+    raw_refs = _image_references(req, max_files=spec["max_files"])
     ref_images = await asyncio.to_thread(
-        _prepare_reference_images, _image_references(req))
+        _prepare_reference_images, raw_refs,
+        max_file_bytes=spec["max_file_bytes"],
+        max_total_bytes=spec["max_total_bytes"],
+        allowed_mimes=spec["allowed_mimes"])
 
-    prompt = build_image_prompt(req, _reference_kinds(ref_images))
+    prompt = build_image_prompt(req, _reference_kinds(ref_images), spec=spec)
     timeout = req.timeout or CFG.image_timeout
     if req.async_:
-        return _queue_image(req, prompt, ref_images)
+        return _queue_image(req, prompt, ref_images, spec=spec)
     try:
         res, _acc = await asyncio.to_thread(
-            _run_generation, prompt, "image", timeout, reference_images=ref_images)
+            _run_generation, prompt, "image", timeout, reference_images=ref_images,
+            engine_options=_image_engine_options(spec))
     except MuseAuthError as exc:
         raise HTTPException(401, str(exc)) from exc
     except MuseGenerationError as exc:
         raise HTTPException(502, str(exc)) from exc
-    return _image_response(req, res)
+    return _image_response(req, res, spec=spec)
 
 
 @app.post("/v1/images/edits")
@@ -1965,9 +2590,12 @@ async def images_edits(request: Request, _=Depends(auth)):
     content_type = request.headers.get("content-type", "").lower()
     prompt = ""
     model = "muse-image"
+    n_val: Any = 1
     size = None
     aspect_ratio = None
     response_format = "url"
+    output_format = None
+    extra = None
     timeout = None
     ref_image_data: list[str] = []
     async_mode = False
@@ -1978,33 +2606,47 @@ async def images_edits(request: Request, _=Depends(auth)):
         async_mode = form.get("async", False)
         prompt = form.get("prompt") or ""
         model = form.get("model") or "muse-image"
+        n_val = form.get("n") or 1
         size = form.get("size")
         aspect_ratio = form.get("aspect_ratio")
         response_format = form.get("response_format") or "url"
+        output_format = form.get("output_format") or form.get("format")
+        extra = form.get("extra")
         timeout_val = form.get("timeout")
         if timeout_val:
             try:
                 timeout = int(timeout_val)
             except ValueError:
                 pass
+        resolved_model = resolve_model(model, default="muse-image")
+        is_v2 = resolved_model == IMAGE_2_MODEL
+        max_file_bytes = IMAGE_2_MAX_FILE_BYTES if is_v2 else MAX_REFERENCE_IMAGE_BYTES
+        max_total_bytes = IMAGE_2_MAX_TOTAL_BYTES if is_v2 else MAX_REFERENCE_TOTAL_BYTES
+        allowed_mimes = IMAGE_2_ALLOWED_MIMES if is_v2 else REFERENCE_MIME_EXT
+        mib = 1024 * 1024
+        file_limit_label = (f"{max_file_bytes // mib} MiB" if max_file_bytes % mib == 0
+                            else f"{max_file_bytes:,} 字节")
+        total_limit_label = (f"{max_total_bytes // mib} MiB" if max_total_bytes % mib == 0
+                             else f"{max_total_bytes:,} 字节")
         # image 可重复提交；video / audio / file 同样可重复，按字段顺序排在 image 之后
-        img_fields = [(name, value) for name in ("image", "image[]", "video", "audio", "file")
-                      for value in form.getlist(name)]
+        field_names = ("image", "image[]") if is_v2 else ("image", "image[]", "video", "audio", "file")
+        if is_v2 and any(form.getlist(k) for k in ("video", "audio", "file")):
+            raise HTTPException(400, "muse-image-2.0 仅支持图片参考（JPEG/PNG/GIF/WebP/ICO）")
+        img_fields = [(name, value) for name in field_names for value in form.getlist(name)]
         if len(img_fields) > MAX_REFERENCE_IMAGES:
             raise HTTPException(400, f"参考素材最多 {MAX_REFERENCE_IMAGES} 个（当前 {len(img_fields)} 个）")
         total_upload_bytes = 0
-        mib = 1024 * 1024
         for index, (name, img_field) in enumerate(img_fields):
             if img_field and hasattr(img_field, "read"):
                 ref_mime = (getattr(img_field, "content_type", "") or "").split(";", 1)[0].strip().lower()
-                if ref_mime and ref_mime not in REFERENCE_MIME_EXT and not _generic_upload_mime(ref_mime):
+                if ref_mime and ref_mime not in allowed_mimes and not _generic_upload_mime(ref_mime):
                     raise HTTPException(400, f"{name}[{index}] 文件类型不受支持（{ref_mime}）")
-                content = await img_field.read(MAX_REFERENCE_IMAGE_BYTES + 1)
-                if len(content) > MAX_REFERENCE_IMAGE_BYTES:
-                    raise HTTPException(400, f"{name}[{index}] 超过 {MAX_REFERENCE_IMAGE_BYTES // mib} MiB 限制")
+                content = await img_field.read(max_file_bytes + 1)
+                if len(content) > max_file_bytes:
+                    raise HTTPException(400, f"{name}[{index}] 超过 {file_limit_label} 限制")
                 total_upload_bytes += len(content)
-                if total_upload_bytes > MAX_REFERENCE_TOTAL_BYTES:
-                    raise HTTPException(400, f"参考素材总大小超过 {MAX_REFERENCE_TOTAL_BYTES // mib} MiB 限制")
+                if total_upload_bytes > max_total_bytes:
+                    raise HTTPException(400, f"参考素材总大小超过 {total_limit_label} 限制")
                 ref_mime = ref_mime or "application/octet-stream"
                 ref_image_data.append(
                     f"data:{ref_mime};base64,{base64.b64encode(content).decode('ascii')}")
@@ -2017,10 +2659,16 @@ async def images_edits(request: Request, _=Depends(auth)):
         async_mode = body.get("async", False)
         prompt = body.get("prompt") or ""
         model = body.get("model") or "muse-image"
+        n_val = body.get("n") if body.get("n") is not None else 1
         size = body.get("size")
         aspect_ratio = body.get("aspect_ratio")
         response_format = body.get("response_format") or "url"
+        output_format = body.get("output_format") or body.get("format")
+        extra = body.get("extra")
         timeout = body.get("timeout")
+        resolved_model = resolve_model(model, default="muse-image")
+        if resolved_model == IMAGE_2_MODEL and any(body.get(k) for k in ("videos", "audios", "files")):
+            raise HTTPException(400, "muse-image-2.0 仅支持图片参考（JPEG/PNG/GIF/WebP/ICO）")
         raw_images = body.get("images")
         if raw_images is not None and not isinstance(raw_images, list):
             raise HTTPException(400, "images 必须是数组")
@@ -2028,50 +2676,84 @@ async def images_edits(request: Request, _=Depends(auth)):
         ref_image_data = _reference_list(raw_images, legacy, "images", {
             name: body.get(name) for name in ("videos", "audios", "files")})
 
+    if _is_bool_or_non_int(n_val) or int(n_val) < 1:
+        raise HTTPException(400, "n 必须是大于 0 的整数")
     if not prompt:
         prompt = "参考此图片并进行生图创作"
 
     req_obj = ImageRequest(
         prompt=prompt,
         model=model,
+        n=int(n_val),
         size=size,
         aspect_ratio=aspect_ratio,
         response_format=response_format,
+        output_format=output_format,
+        extra=extra,
         timeout=timeout,
         images=ref_image_data,
         **{"async": async_mode}
     )
+    spec = _normalize_image_request(req_obj)
     ref_image_data = await asyncio.to_thread(
-        _prepare_reference_images, ref_image_data)
-    full_prompt = build_image_prompt(req_obj, _reference_kinds(ref_image_data))
+        _prepare_reference_images, ref_image_data,
+        max_file_bytes=spec["max_file_bytes"],
+        max_total_bytes=spec["max_total_bytes"],
+        allowed_mimes=spec["allowed_mimes"])
+    full_prompt = build_image_prompt(req_obj, _reference_kinds(ref_image_data), spec=spec)
     gen_timeout = timeout or CFG.image_timeout
     if req_obj.async_:
-        return _queue_image(req_obj, full_prompt, ref_image_data)
+        return _queue_image(req_obj, full_prompt, ref_image_data, spec=spec)
     try:
         res, _acc = await asyncio.to_thread(
             _run_generation, full_prompt, "image", gen_timeout,
-            reference_images=ref_image_data)
+            reference_images=ref_image_data,
+            engine_options=_image_engine_options(spec))
     except MuseAuthError as exc:
         raise HTTPException(401, str(exc)) from exc
     except MuseGenerationError as exc:
         raise HTTPException(502, str(exc)) from exc
 
-    return _image_response(req_obj, res)
+    return _image_response(req_obj, res, spec=spec)
 
 
 # ------------------------- 生视频（异步任务） -------------------------
 @app.post("/v1/videos")
 @app.post("/v1/videos/generations")
 async def create_video(req: VideoRequest, _=Depends(auth)):
+    spec = _normalize_video_request(req)
+    raw_refs = _video_references(req, max_files=spec["max_files"])
     ref_images = await asyncio.to_thread(
-        _prepare_reference_images, _video_references(req))
+        _prepare_reference_images, raw_refs,
+        max_total_bytes=spec["max_total_bytes"])
+    kinds = _reference_kinds(ref_images)
+    spec = _normalize_video_request(req, kinds=kinds)
 
-    prompt = build_video_prompt(req, _reference_kinds(ref_images))
+    prompt = build_video_prompt(req, kinds, spec=spec)
     timeout = req.timeout or CFG.video_timeout
     task = store.create_task("video", req.prompt)
-    store.update_task(task["id"], api_prompt=prompt, queue_elapsed=0.0)
+    store.update_task(
+        task["id"], api_prompt=prompt, model=spec["model"],
+        duration=spec["duration"], aspect_ratio=spec.get("aspect_ratio"),
+        size=spec.get("size"), resolution=spec.get("resolution"),
+        queue_elapsed=0.0,
+    )
 
     store.update_task(task["id"], progress=10)
+    engine_opts = {
+        "max_reference_files": spec["max_files"],
+        "max_reference_total_bytes": spec["max_total_bytes"],
+    }
+
+    if _can_use_decoupled():
+        threading.Thread(
+            target=_run_decoupled_async_task,
+            args=(task["id"], "video", prompt, timeout, spec, engine_opts),
+            kwargs={"ref_images": ref_images},
+            daemon=True,
+        ).start()
+        return {"id": task["id"], "task_id": task["id"], "object": "video.task", "status": "queued",
+                "progress": 10, "created_at": task["created_at"]}
 
     def worker():
         timing = TaskTiming(store, task["id"])
@@ -2081,17 +2763,12 @@ async def create_video(req: VideoRequest, _=Depends(auth)):
         try:
             def prog_cb(p):
                 store.update_task(task["id"], progress=p)
-            res, acc_id = _run_generation(prompt, "video", timeout, on_progress=prog_cb,
-                                          reference_images=ref_images, on_acquired=_on_acquired, on_account=timing.account,
-                on_queue=timing.queued, on_error=timing.error)
-            vurl = media_url(res["filename"])
-            store.update_task(task["id"], status="completed", progress=100, account=acc_id,
-                              **timing.finish(),
-                              url=vurl,
-                              video={"url": vurl},
-                              result={"url": vurl,
-                                      "filename": res["filename"],
-                                      "bytes": res["size"], "kind": res["kind"]})
+            res, acc_id = _run_generation(
+                prompt, "video", timeout, on_progress=prog_cb,
+                reference_images=ref_images, on_acquired=_on_acquired,
+                on_account=timing.account, on_queue=timing.queued,
+                on_error=timing.error, engine_options=engine_opts)
+            _complete_task_record(task["id"], "video", res, acc_id, timing.finish(), spec)
         except Exception as exc:  # noqa: BLE001
             store.update_task(task["id"], status="failed",
                               **timing.finish(), error=str(exc))
@@ -2495,6 +3172,13 @@ def get_media(name: str):
     return FileResponse(p)
 
 
+class TimeoutSettings(BaseModel):
+    queue_timeout: int | None = Field(default=None, ge=0, le=86400)
+    image_timeout: int | None = Field(default=None, ge=1, le=86400)
+    video_timeout: int | None = Field(default=None, ge=1, le=86400)
+    chat_timeout: int | None = Field(default=None, ge=1, le=86400)
+
+
 @app.get("/admin/generation-queue")
 def get_generation_queue(_=Depends(auth)):
     return QUEUE_POLICY.settings()
@@ -2503,6 +3187,40 @@ def get_generation_queue(_=Depends(auth)):
 def save_generation_queue(req: QueueSettings, _=Depends(auth)):
     QUEUE_POLICY.save(req)
     return QUEUE_POLICY.settings()
+
+
+@app.get("/admin/timeouts")
+def get_timeouts(_=Depends(auth)):
+    return {
+        **QUEUE_POLICY.settings(),
+        "image_timeout": CFG.image_timeout,
+        "video_timeout": CFG.video_timeout,
+        "chat_timeout": CFG.chat_timeout,
+    }
+
+
+@app.put("/admin/timeouts")
+def save_timeouts(req: TimeoutSettings, _=Depends(auth)):
+    """热更新排队与各类型生成超时，同时持久化写回 .env。"""
+    if req.queue_timeout is not None:
+        QUEUE_POLICY.save(QueueSettings(queue_timeout=req.queue_timeout))
+    for attr, env_key in (
+        ("image_timeout", "MUSE2API_IMAGE_TIMEOUT"),
+        ("video_timeout", "MUSE2API_VIDEO_TIMEOUT"),
+        ("chat_timeout", "MUSE2API_CHAT_TIMEOUT"),
+    ):
+        val = getattr(req, attr)
+        if val is not None:
+            setattr(CFG, attr, int(val))
+            os.environ[env_key] = str(int(val))
+            _persist_env(env_key, str(int(val)))
+    return {
+        "ok": True,
+        **QUEUE_POLICY.settings(),
+        "image_timeout": CFG.image_timeout,
+        "video_timeout": CFG.video_timeout,
+        "chat_timeout": CFG.chat_timeout,
+    }
 
 @app.get("/v1/media/{name}/thumbnail")
 def get_media_thumbnail(name: str):
@@ -2530,7 +3248,7 @@ def _clear_media_thumbnail(name: str):
 def admin_status(_=Depends(auth)):
     base = _public_base()
     return {
-        "version": _read_local_version().get("version", "1.6.12"),
+        "version": _read_local_version().get("version", "1.7.0"),
         "accounts": store.list_accounts(),
         "stats": store.stats(),
         "generation_queue": QUEUE_POLICY.settings(),
@@ -2544,6 +3262,14 @@ def admin_status(_=Depends(auth)):
         "config": {"site": CFG.site_url, "cdp_port": CFG.cdp_port,
                    "image_timeout": CFG.image_timeout,
                    "video_timeout": CFG.video_timeout,
+                   "chat_timeout": CFG.chat_timeout,
+                   "submit_wait": CFG.submit_wait,
+                   "image_poll_delay": CFG.image_poll_delay,
+                   "image_poll_interval": CFG.image_poll_interval,
+                   "video_poll_delay": CFG.video_poll_delay,
+                   "video_poll_interval": CFG.video_poll_interval,
+                   "poll_refresh_every": CFG.poll_refresh_every,
+                   "poll_max_errors": CFG.poll_max_errors,
                    "host": CFG.host, "port": CFG.port,
                    "public_base": base},
     }
@@ -3297,14 +4023,32 @@ def _read_local_version() -> dict:
                 return obj
     except Exception:
         pass
-    return {"version": "1.6.12", "highlights": []}
+    return {"version": "1.7.0", "highlights": []}
 
 
 @app.on_event("startup")
 async def _startup():
+    _STOP_BACKGROUND.clear()
+    now_ts = time.time()
     for task in list(store.tasks.values()):
         if task.get("kind") in ("image", "video") and task.get("status") in ("queued", "processing"):
-            store.update_task(task["id"], status="failed", error="服务重启中断了任务，请重新提交")
+            turl = task.get("thread_url") or ""
+            aid = task.get("account")
+            acc = store.get_account(aid) if aid else None
+            dline = float(task.get("deadline_ts") or (
+                float(task.get("created_at") or now_ts)
+                + (CFG.video_timeout if task.get("kind") == "video" else CFG.image_timeout)
+            ))
+            if turl and acc and acc.get("enabled", True) and acc.get("cookies") and now_ts < dline and _can_use_decoupled():
+                log.info("【断点续询】服务重启后恢复轮询任务 %s -> %s", task["id"], turl)
+                _resume_decoupled_task(task)
+            else:
+                reason = (
+                    "服务重启时任务已超过生成时限" if turl and now_ts >= dline
+                    else ("服务重启中断了任务，请重新提交" if not turl
+                          else "服务重启后原账号不可用，无法恢复续询")
+                )
+                store.update_task(task["id"], status="failed", error=reason)
     if _seed_overload_from_tasks(store.list_tasks(200)):
         log.warning("【并行生成】最近的任务遇到过 muse.ai 过载，视频将先按并行模式生成")
     if not CFG.api_key:
@@ -3318,6 +4062,7 @@ async def _startup():
 
 @app.on_event("shutdown")
 def _shutdown():
+    _STOP_BACKGROUND.set()
     engine.stop()
 
 

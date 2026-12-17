@@ -4,8 +4,11 @@
 
 基于本地已安装的 Chrome / Microsoft Edge 与无头 CDP 协议，原生支持：
 - 💬 **多模态对话**：`/v1/chat/completions` 与 `/v1/responses`（`muse-spark`，支持 SSE 流式输出及图片/视频/音频/文档输入）
-- 🎨 **文生图 / 图生图编辑**：`/v1/images/generations`、`/v1/images/edits`、`/v1/images/tasks`（`muse-image`，支持多参考素材）
-- 🎬 **文生视频 / 图生视频**：`/v1/videos` 异步任务生成与进度轮询（`muse-video`，支持首帧及多图/音视频参考）
+- 🎨 **文生图 / 图生图编辑**：`/v1/images/generations`、`/v1/images/edits`、`/v1/images/tasks`（`muse-image-2.0` / `muse-image` 自动对齐 2.0 能力：1–4 张生成一轮全部在 `data[]` 返回、16 像素对齐精确尺寸、WebP/PNG/JPEG 输出、ICO/50MB 参考图）
+- 🎬 **文生视频 / 图生视频**：`/v1/videos` 异步任务生成与进度轮询（`muse-video-2.0` / `muse-video` 自动对齐 2.0 能力：720p、6 种比例、4–30 整数秒及 20 图/5 视频/5 音频参考）
+- 🔄 **异步提交轮询解耦与断点续传**：异步生图/视频任务建联上游会话（`thread_url`）后立即释放并发与账号锁，多任务可交错推进；即使网关中途关闭重启，未超时且已建联的任务也会在下次启动时自动恢复轮询并落盘结果
+- ✍️ **原始提示词透传**：生图/生视频严格保留客户端原始 `prompt`，仅在末尾追加请求参数行，不强加多余模板指令
+- 🎛️ **后台热配置与分页管理**：支持在设置面板直接热修改排队与各类生成超时并写回 `.env`（无需重启），任务记录/媒体库均支持后端分页与多图预览
 - 📦 **账号池与文档批量导入**：支持单条 Cookie 粘贴添加，以及 `.txt` / `.json` / `.csv` / `cookies.txt` 文档批量导入
 - 🌐 **账号独立代理与保活**：支持每账号独立 HTTP / SOCKS5 代理、定时会话检测与 VM 唤醒
 
@@ -31,7 +34,8 @@
 1. 自动检查本机 Python 环境
 2. 首次运行自动创建 `.venv` 虚拟环境并安装 `requirements.txt` 依赖
 3. 若不存在 `.env`，自动从 `.env.example` 生成配置文件
-4. 启动本地服务（默认监听 `http://127.0.0.1:18610`）
+4. 自动检测端口占用并接管本机残留 `muse2api` 进程（避免 Windows 双击闪退或 `WinError 10048`）
+5. 启动本地服务（默认监听 `http://127.0.0.1:18610`）
 
 首次启动后，控制台会打印自动生成的 `MUSE2API_KEY`（以 `m2a_` 开头），同时自动写入项目根目录的 `.env` 文件。
 
@@ -108,9 +112,16 @@ http://127.0.0.1:18610/admin
 | `MUSE2API_CHROMIUM` | 自动探测 | Chrome / Edge / Chromium 可执行文件路径 |
 | `MUSE2API_CDP_PORT` | `19210` | 本地浏览器 CDP 调试端口 |
 | `MUSE2API_CONCURRENCY` | `2`（代码未配置时为 `8`） | 最大并发生成任务数；建议不超过可用健康账号数 |
-| `MUSE2API_IMAGE_TIMEOUT` | `240` | 生图生成超时上限（秒） |
-| `MUSE2API_VIDEO_TIMEOUT` | `600` | 生视频生成超时上限（秒） |
-| `MUSE2API_CHAT_TIMEOUT` | `300` | 对话生成超时上限（秒） |
+| `MUSE2API_IMAGE_TIMEOUT` | `240` | 生图生成超时上限（秒）；亦可在后台设置面板热保存立即生效 |
+| `MUSE2API_VIDEO_TIMEOUT` | `600` | 生视频生成超时上限（秒）；亦可在后台设置面板热保存立即生效 |
+| `MUSE2API_CHAT_TIMEOUT` | `300` | 对话生成超时上限（秒）；亦可在后台设置面板热保存立即生效 |
+| `MUSE2API_SUBMIT_WAIT` | `8` | 异步提交拿到上游会话链接后最少停留秒数；未出片则立即释放账号锁进入轻巡检 |
+| `MUSE2API_IMAGE_POLL_DELAY` | `25` | 异步生图释放锁后等待多少秒发起**首次**轻巡检（按约 50s 出图设值；`0` 则直接用轮询间隔） |
+| `MUSE2API_IMAGE_POLL_INTERVAL` | `10` | 异步生图后续每次轻巡检的间隔秒数 |
+| `MUSE2API_VIDEO_POLL_DELAY` | `60` | 异步生视频释放锁后等待多少秒发起**首次**轻巡检（按约 100s 出片设值；`0` 则直接用轮询间隔） |
+| `MUSE2API_VIDEO_POLL_INTERVAL` | `15` | 异步生视频后续每次轻巡检的间隔秒数 |
+| `MUSE2API_POLL_REFRESH_EVERY` | `3` | 轻巡检每连续未出片多少轮后触发一次页面软刷新（设为 `0` 关闭） |
+| `MUSE2API_POLL_MAX_ERRORS` | `8` | 轻巡检连续瞬时异常容错次数上限 |
 | `MUSE2API_KEEPALIVE_DISABLED_ACCOUNTS` | `0` | 是否对后台禁用账号执行静默保活（`0` 关闭，`1` 开启） |
 | `MUSE2API_REF_IMAGE_LOCAL_FILES` | `0` | 是否允许参考素材读取本机文件路径（`0` 禁止，`1` 允许） |
 | `MUSE2API_REF_IMAGE_PRIVATE_FETCH` | `0` | 是否允许参考素材请求内网 / `127.0.0.1` 地址（`0` 禁止，`1` 允许） |
@@ -118,6 +129,8 @@ http://127.0.0.1:18610/admin
 | `MUSE2API_BUSY_RETRIES` | `3` | 上游服务过载/503 时的自动重试次数 |
 | `MUSE2API_BUSY_RETRY_DELAY` | `20` | 上述重试前的等待秒数 |
 | `MUSE2API_VIDEO_HEDGE` | `1` | 上游近期过载时是否启用双账号并行生成视频（`1` 开启，`0` 关闭） |
+
+> **超时生效优先级**：单次请求体传参 `timeout` > 管理后台设置面板保存 / 系统环境变量 > `.env` 文件（手动直接修改 `.env` 需重启服务，在后台「设置 → 排队与生成时限」保存可立即热更新并写回 `.env`）。
 
 ---
 
@@ -127,29 +140,32 @@ http://127.0.0.1:18610/admin
 muse2api/
 ├── app.py                  # FastAPI 主服务与全部 API 路由（支持 python app.py 直接运行）
 ├── config.py               # 环境变量加载与 Windows/跨平台浏览器自动探测
-├── engine.py               # 无头浏览器 CDP 自动化引擎与进程树管理
-├── store.py                # 账号池与任务状态 JSON 持久化
+├── engine.py               # 无头浏览器 CDP 自动化引擎与多图轮次提取
+├── store.py                # 账号池与任务状态 JSON 持久化（含后端分页）
 ├── proxy.py                # 账号级 HTTP / SOCKS5 代理中继
 ├── thumbnails.py           # 基于 FFmpeg 的视频封面按需生成
 ├── generation_timing.py    # 排队时限与耗时统计
+├── tools/ensure_port.py    # Windows 启动端口检查与残留进程接管
 ├── admin.html              # 本地 Web 管理控制台
 ├── start.bat / start.ps1   # Windows 一键启动脚本
 ├── API.md                  # 对外 API 详细参考文档
 ├── data/                   # 运行时数据目录（accounts.json、tasks.json、media/、profiles/）
-└── tests/                  # 离线回归测试
+└── tests/                  # 离线与浏览器回归测试
 ```
 
 ---
 
 ## 🧪 运行离线测试
 
-在项目根目录激活虚拟环境后，可运行不消耗真实账号额度的离线测试：
+在项目根目录激活虚拟环境后，可运行不消耗真实账号额度的回归测试：
 
 ```powershell
-python tests/test_session_only_import.py
-python tests/test_ref_image_safety.py
-python tests/test_process_reaping.py
-python tests/test_admin_base_url.py
+.\.venv\Scripts\python.exe tests/test_models_2_0_and_multi_image.py
+.\.venv\Scripts\python.exe tests/test_chat_multimodal.py
+.\.venv\Scripts\python.exe tests/test_reference_media.py
+.\.venv\Scripts\python.exe tests/test_reference_limits.py
+.\.venv\Scripts\python.exe tests/test_admin_pagination.py
+.\.venv\Scripts\python.exe tests/test_ensure_port.py
 ```
 
 ---

@@ -112,6 +112,15 @@ class Config:
     chat_timeout: int = field(default_factory=lambda: int(_env("MUSE2API_CHAT_TIMEOUT", "300")))
     max_concurrency: int = field(default_factory=lambda: max(1, int(_env("MUSE2API_CONCURRENCY", "8"))))
 
+    # 异步解耦提交与轻巡检参数（按实测提交后生图约 50 秒、生视频约 100 秒设定默认值）
+    submit_wait: float = field(default_factory=lambda: max(0.5, float(_env("MUSE2API_SUBMIT_WAIT", "8"))))
+    image_poll_delay: float = field(default_factory=lambda: max(0.0, float(_env("MUSE2API_IMAGE_POLL_DELAY", "25"))))
+    image_poll_interval: float = field(default_factory=lambda: max(0.5, float(_env("MUSE2API_IMAGE_POLL_INTERVAL", "10"))))
+    video_poll_delay: float = field(default_factory=lambda: max(0.0, float(_env("MUSE2API_VIDEO_POLL_DELAY", "60"))))
+    video_poll_interval: float = field(default_factory=lambda: max(0.5, float(_env("MUSE2API_VIDEO_POLL_INTERVAL", "15"))))
+    poll_refresh_every: int = field(default_factory=lambda: max(0, int(_env("MUSE2API_POLL_REFRESH_EVERY", "3"))))
+    poll_max_errors: int = field(default_factory=lambda: max(1, int(_env("MUSE2API_POLL_MAX_ERRORS", "8"))))
+
     # 参考图输入默认只允许调用方直接提供数据和公网 URL。
     # 仅可信单用户部署可显式设为 1 恢复服务器本地文件或私网抓取。
     ref_image_local_files: bool = field(
